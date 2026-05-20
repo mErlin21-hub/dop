@@ -2,8 +2,46 @@ import SwiftUI
 import AppKit
 
 struct FileListPaneView: View {
+    private enum SortColumn: String, CaseIterable {
+        case name = "Name"
+        case kind = "Kind"
+        case size = "Size"
+        case modified = "Modified"
+    }
+
     let title: String
     @ObservedObject var viewModel: PaneViewModel
+
+    @State private var quickFilter: String = ""
+    @State private var sortColumn: SortColumn = .name
+    @State private var sortAscending: Bool = true
+
+    private var displayedEntries: [FileEntry] {
+        let filtered: [FileEntry]
+        if quickFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            filtered = viewModel.entries
+        } else {
+            filtered = viewModel.entries.filter {
+                $0.name.localizedCaseInsensitiveContains(quickFilter) ||
+                $0.kindText.localizedCaseInsensitiveContains(quickFilter)
+            }
+        }
+
+        return filtered.sorted { lhs, rhs in
+            let result: Bool
+            switch sortColumn {
+            case .name:
+                result = lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .kind:
+                result = lhs.kindText.localizedCaseInsensitiveCompare(rhs.kindText) == .orderedAscending
+            case .size:
+                result = lhs.size < rhs.size
+            case .modified:
+                result = (lhs.modificationDate ?? .distantPast) < (rhs.modificationDate ?? .distantPast)
+            }
+            return sortAscending ? result : !result
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -52,13 +90,45 @@ struct FileListPaneView: View {
                 .keyboardShortcut(.return, modifiers: [.command])
             }
 
+            HStack(spacing: 8) {
+                TextField("Quick filter", text: $quickFilter)
+                    .textFieldStyle(.roundedBorder)
+
+                Picker("Sort", selection: $sortColumn) {
+                    ForEach(SortColumn.allCases, id: \.self) { column in
+                        Text(column.rawValue).tag(column)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(width: 110)
+
+                Button {
+                    sortAscending.toggle()
+                } label: {
+                    Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
+                }
+                .help(sortAscending ? "Ascending" : "Descending")
+
+                Spacer()
+
+                Text("Folders: \(viewModel.folderCount)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Files: \(viewModel.fileCount)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Bytes: \(ByteCountFormatter.string(fromByteCount: viewModel.totalFileByteCount, countStyle: .file))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if let errorMessage = viewModel.errorMessage {
                 Text(errorMessage)
                     .font(.caption)
                     .foregroundStyle(.red)
             }
 
-            Table(viewModel.entries, selection: $viewModel.selectedIDs) {
+            Table(displayedEntries, selection: $viewModel.selectedIDs) {
                 TableColumn("Name") { entry in
                     HStack(spacing: 6) {
                         Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
@@ -99,7 +169,7 @@ struct FileListPaneView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
-                Text("\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
+                Text("\(displayedEntries.count)/\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

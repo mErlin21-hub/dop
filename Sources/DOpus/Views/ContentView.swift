@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var progress: CopyProgress?
     @State private var copyTask: Task<Void, Never>?
     @State private var operationError: String?
+    @StateObject private var systemStats = SystemStatsViewModel()
 
     init() {
         let fs = FileSystemActor()
@@ -43,6 +44,16 @@ struct ContentView: View {
                 Spacer()
             }
 
+            HStack(spacing: 12) {
+                Text(systemStats.cpuText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(systemStats.memoryText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+
             if let progress {
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: progress.fraction)
@@ -62,6 +73,10 @@ struct ContentView: View {
         .task {
             await leftPane.load()
             await rightPane.load()
+            systemStats.start()
+        }
+        .onDisappear {
+            systemStats.stop()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 4)

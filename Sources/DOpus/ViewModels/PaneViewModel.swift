@@ -38,6 +38,18 @@ final class PaneViewModel: ObservableObject {
             .reduce(0) { $0 + $1.size }
     }
 
+    var folderCount: Int {
+        entries.filter(\.isDirectory).count
+    }
+
+    var fileCount: Int {
+        entries.filter { !$0.isDirectory }.count
+    }
+
+    var totalFileByteCount: Int64 {
+        entries.filter { !$0.isDirectory }.reduce(0) { $0 + $1.size }
+    }
+
     func load() async {
         isLoading = true
         errorMessage = nil
