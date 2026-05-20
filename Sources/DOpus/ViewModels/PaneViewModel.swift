@@ -9,14 +9,27 @@ final class PaneViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private let fileSystem: FileSystemActor
+    private var history: [URL]
+    private var historyIndex: Int
 
     init(initialPath: String, fileSystem: FileSystemActor) {
         self.pathText = initialPath
         self.fileSystem = fileSystem
+        let startURL = URL(fileURLWithPath: initialPath).standardizedFileURL
+        self.history = [startURL]
+        self.historyIndex = 0
     }
 
     var currentURL: URL {
         URL(fileURLWithPath: pathText).standardizedFileURL
+    }
+
+    var canGoBack: Bool {
+        historyIndex > 0
+    }
+
+    var canGoForward: Bool {
+        historyIndex < history.count - 1
     }
 
     func load() async {
@@ -32,6 +45,52 @@ final class PaneViewModel: ObservableObject {
             entries = []
             selectedIDs = []
         }
+    }
+
+    func navigateToCurrentPathField() async {
+        await navigate(to: currentURL)
+    }
+
+    func navigate(to url: URL, addToHistory: Bool = true) async {
+        let normalized = url.standardizedFileURL
+        pathText = normalized.path
+
+        if addToHistory {
+            if historyIndex < history.count - 1 {
+                history = Array(history.prefix(historyIndex + 1))
+            }
+            if history.last != normalized {
+                history.append(normalized)
+                historyIndex = history.count - 1
+            }
+        }
+
+        await load()
+    }
+
+    func goBack() async {
+        guard canGoBack else { return }
+        historyIndex -= 1
+        pathText = history[historyIndex].path
+        await load()
+    }
+
+    func goForward() async {
+        guard canGoForward else { return }
+        historyIndex += 1
+        pathText = history[historyIndex].path
+        await load()
+    }
+
+    func goUp() async {
+        let parent = currentURL.deletingLastPathComponent()
+        guard parent.path != currentURL.path else { return }
+        await navigate(to: parent)
+    }
+
+    func openEntryIfDirectory(_ entry: FileEntry) async {
+        guard entry.isDirectory else { return }
+        await navigate(to: entry.url)
     }
 
     func selectedURLs() -> [URL] {
