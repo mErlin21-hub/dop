@@ -1,0 +1,260 @@
+## version $VER: DOpus4_Print.catalog 4.0 (14.02.2015) (c) Mariusz Danilewicz <mandi@interia.pl>
+## language polish
+## codeset 5
+;
+;#basename Dopus4_Print
+;#language english
+;#version 4
+;
+; DOpus4_Print.cd - Directory Opus 4 Print module catalog description file
+;
+; $VER: DOpus4_Print.cd 4.0 (21.11.2012)
+;
+;
+STR_SELECT_FILE
+Wybierz plik
+; Select file
+;
+STR_ABORT
+Przerwij
+; Abort
+;
+STR_CONTINUE
+Kontynuuj
+; Continue
+;
+STR_OKAY
+OK
+; Okay
+;
+STR_CANCEL
+Poniechaj
+; Cancel
+;
+STR_FILE
+Pliku
+; File
+;
+STR_TOP_MARGIN
+Margines górny
+; Top Margin
+;
+STR_BOTTOM_MARGIN
+Margines dolny
+; Bottom Margin
+;
+STR_LEFT_MARGIN
+Margines lewy
+; Left Margin
+;
+STR_RIGHT_MARGIN
+Margines prawy
+; Right Margin
+;
+STR_TAB_SIZE
+Tabulator
+; Tab size
+;
+STR_PRINT_PITCH
+Gêsto¶æ
+; Print pitch
+;
+STR_QUALITY
+Jako¶æ
+; Density
+;
+STR_EJECT
+Wysuñ stronê
+; Eject final page
+;
+STR_IGNORE
+Ignoruj dolny margines
+; Ignore bottom margin
+;
+STR_ADD_CR
+Dodaj powrót karetki do kodu wysuniêcia strony
+; Add carriage return to formfeeds
+;
+STR_EJECT_FIRST
+Wysuñ stronê prze wydrukiem
+; Eject page before printing
+;
+STR_INIT_PRINTER
+Inicjalizacja drukarki
+; Initialize Printer
+;
+STR_CONFIGURATION
+- ustawienia...
+; configuration...
+;
+STR_TITLE
+Tytu³
+; Title
+;
+STR_DATE
+Data
+; Date
+;
+STR_PAGE_NUMBER
+Nr strony
+; Page no.
+;
+STR_TEXT_STYLE
+Styl tekstu
+; Text style
+;
+STR_PRINTER
+Drukarki
+; Printer
+;
+STR_PRINT
+Drukuj
+; Print
+;
+STR_EXIT
+Wyj¶cie
+; Exit
+;
+STR_OUTPUT_TO
+Drukuj do...
+; Output to...
+;
+STR_PICA
+10 cpi
+; Pica
+;
+STR_ELITE
+12 cpi
+; Elite
+;
+STR_FINE
+15-17 cpi
+; Fine
+;
+STR_NORMAL
+Normalny
+; Normal
+;
+STR_BOLD
+Pogrubiony
+; Bold
+;
+STR_ITALICS
+Kursywa
+; Italics
+;
+STR_UNDERLINED
+Podkre¶lony
+; UnLined
+;
+STR_DOUBLESTRIKE
+Przekre¶lony
+; DbStrik
+;
+STR_SHADOW
+Z cieniem
+; Shadow
+;
+STR_DRAFT
+Zwyk³a
+; Draft
+;
+STR_LETTER
+Listowa
+; Letter
+;
+STR_HEADER
+Nag³ówek
+; Header
+;
+STR_FOOTER
+Stopka
+; Footer
+;
+STR_SIZE
+Rozmiar
+; Size
+;
+STR_PROTECTION
+Bity protekcji
+; Protection
+;
+STR_COMMENT
+Kometarz
+; Comment
+;
+STR_FILETYPE
+Typ pliku
+; File type
+;
+STR_PRINT_DOT
+Drukuj...
+; Print...
+;
+STR_PRINTDIR
+Drukowanie katalogu
+; Printdir
+;
+STR_UNABLE_TO_OPEN_FILE
+Nie mo¿na otworzyæ pliku. Spróbowaæ ponownie?
+; Unable to open file. Try again?
+;
+STR_UNABLE_TO_OPEN_OUTPUT
+Nie mo¿na otworzyæ pliku wyj¶ciowego. Spróbowaæ ponownie?
+; Unable to open output file. Try again?
+;
+STR_UNABLE_TO_OPEN_PRINTER
+Nie mo¿na otworzyæ drukarki. Spróbowaæ ponownie?
+; Unable to open printer. Try again?
+;
+STR_ERROR_PRINTING_DIR
+B³±d drukowania katalogu. Spróbowaæ ponownie?
+; Error printing directory. Try again?
+;
+STR_INCORRECT_PASSWORD
+Podano z³e has³o. Spróbowaæ ponownie?
+; Incorrect password entered. Try again?
+;
+STR_PRINT_ERROR
+B³±d drukowania! Spróbowaæ ponownie?
+; Print error! Try again?
+;
+STR_REALLY_ABORT
+Przerwaæ operacjê drukowania?
+; Really abort print operation?
+;
+STR_CREATING_FILE
+Tworzê plik
+; Creating file
+;
+STR_OPENING_PRINTER
+Otwieram drukarkê
+; Opening printer
+;
+STR_LOADING_FILE
+Wczytujê plik...
+; Loading file...
+;
+STR_PRINTING_FILE
+Drukujê plik...
+; Printing file...
+;
+STR_PRESS_ESCAPE
+Aby przerwaæ naci¶nij ESC
+; Press ESC to abort
+;
+STR_PAGE
+Strona
+; Page
+;
+STR_COMPLETE
+wykonano
+; complete
+;
+STR_TOFILE
+Pliku
+; File
+;
+STR_PRINTWIN
+Drukowanie
+; Print

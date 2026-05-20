@@ -1,0 +1,701 @@
+DirectoryOpus - ChangeLog:
+--------------------------
+
+2006-09-19 - DirectoryOpus 4.17.29
+* The status line now correctly shows the version number when nothing is
+selected in ConfigOpus->System->Clocks.
+
+2006-09-20 - DirectoryOpus 4.17.30
+* ConfigOpus can now properly open on DirectoryOpus screen.
+
+2006-09-24 - DirectoryOpus 4.17.31
+* Extract comand added, it's a built-in function to unpack archives using
+xadmaster.library.
+
+2006-09-25 - DirectoryOpus 4.17.32
+* Replaced the simplerequest()function with one that uses Intuition's
+EasyRequest() instead.
+
+2006-09-29 - DirectoryOpus 4.17.33
+* Fixed a bug that occured when changing from IDOpus->Atoh(); to
+IDOS->HexToLong(); instead.
+
+2006-10-04 - DirectoryOpus 4.17.34
+* Fixed wrong colors when DirectoryOpus was used on its own screen.
+
+2006-10-07 - DirectoryOpus 4.17.35
+* Fixed tons of deault keys for the GUI. Some has changed, some are just
+improved. For the classic owners using numpad 7/1/9/3 is equall to use
+home/end/pgup/pgdown keys on pc-keyboards. Numpad 8/2/4/6 can also be used
+instead if the cursor keys. Some other changes as well.
+
+2006-10-11 - DirectoryOpus 4.17.36
+* Fixed serious renaming bug. Under certain conditions DO would just
+overwrite a directory.
+
+2006-10-20 - DirectoryOpus 4.17.37
+* Really fixed key handling this time. IDCMP_VANILLAKEY broke IDCMP_RAWKEY
+handling, so everything is rawkey now. Not as elegant, but works.
+
+2006-10-30 - DirectoryOpus 4.17.38
+* Added a replace requester to the Extract command. As of know it will
+always show up. If/when I'm able to rewrite ConfigOpus it will be an
+option there, same as copy replace.
+
+2006-10-30 - DirectoryOpus 4.17.39
+* Merged the About and Version requesters. I want to have Version free for
+future use.
+
+2006-11-01 - DirectoryOpus 4.17.40
+* Fixed the "Directory Not Empty" requester, when using "leave" it
+unselected dirs. Also changed the order of options given. It's "Delete",
+"All", "Skip" and "Cancel" now.
+
+2006-11-09 - DirectoryOpus 4.17.41
+* Directories will now be re-read on deiconify. Since DOS notify is
+disabled during iconification it won't update on changes.
+
+2006-11-16 - DirectoryOpus 4.17.42
+* Changed the sort order for "Sort by Date". Now it displays the oldest
+entry at the top. Later changed this back seeing there were a lot more
+poeple on the ML that wanted it to sort with newest entry at the top.
+
+2006-12-24 - DirectoryOpus 4.18
+* Release
+
+2006-12-27 - DirectoryOpus 4.18.1
+* Fixed "Extract" command under OS4 Final.
+
+2007-07-22 - DirectoryOpus 4.18.2
+* Optimised some code to use IDOS->ExamineObjectTags() instead of old
+IDOS->Lock() and IDOS->Examine() calls.
+
+2008-01-07 - DirectoryOpus 4.18.3
+* Removed all lockandexamine() calls and replaced them with
+IDOS->ExamineObjectTags() calls instead.
+
+2008-09-18 - DirectoryOpus 4.18.4
+* New recursive_delete() function. Hopefully it'll sk you to unprotect
+files and dirs that are protected.
+
+2008-09-18 - DirectoryOpus 4.18.5
+* Made text in locale 64bit aware, and in the process fixed a crash bug.
+
+2008-09-23 - DirectoryOpus 4.18.6
+* Many small fixed concerning overwrite and requesters.
+
+2008-09-29 - DirectoryOpus 4.18.7
+* Hopefully fixed a graphics corruption when ran on own screen in window
+mode.
+
+2008-09-30 - DirectoryOpus 4.18.8
+* App window should now be working in whatever way you start DOpus.
+
+2008-10-13 - DirectoryOpus 4.18.9
+* Small changes to how the "Show" function works.
+
+2008-10-17 - DirectoryOpus 4.18.10
+* Launching external modules now work again. Thanks to Colin Wenzel for
+checking it out.
+
+2008-10-18 - DirectoryOpus 4.18.11
+* Fixed one possible freeze bug in new recirsive delete function.
+
+2008-10-18 - DirectoryOpus 4.18.12
+* Fixed "PrintDir" command. It was removed somehow.
+
+2008-10-21 - DirectoryOpus 4.18.13
+* Lots of code cleanups and minor fixes.
+
+2008-10-23 - DirectoryOpus 4.18.14
+* Fixed jumping to WB screen when DOpus is run on it's own screen and "Run"
+command is used.
+
+2008-10-23 - DirectoryOpus 4.18.15
+* Ooops! Forgot to actually start notifies. Fixed now.
+
+2008-10-31 - DirectoryOpus 4.18.16
+* Removed the need for dopus_arbiter task.
+
+2008-11-04 - DirectoryOpus 4.18.17
+* Finally nailed the text viewer font bug, I hope.
+
+2008-11-08 - DirectoryOpus 4.18.18
+* Serious raname-bug fixed. It shouldn't be possible to rename over an
+existing dir and lose files anymore.
+
+2008-11-28 - DirectoryOpus 4.18.19
+* Initial 64bit support in listers.
+
+2008-12-22 - DirectoryOpus 4.18.20
+* Replaced R_GETBYTES in recurse() function with its own function using
+IDOS->ExamineDir(). Should be a lot faster.
+
+2008-12-22 - DirectoryOpus 4.18.21
+* Same as above with R_HUNT.
+
+2009-02-15 - DirectoryOpus 4.18.22
+* Fixed StartNotify()/EndNotify() calls. Should work now.
+
+2009-03-01 - DirectoryOpus 4.18.23
+* Copy from archive over existing dir didn't work. Fixed.
+
+2009-05-13 - DirectoryOpus 4.18.24
+* The Extract function now sets correct date and comment on files.
+
+2009-05-25 - DirectoryOpus 4.18.25
+* Removed more instances of IDOpus->FileRequester()
+
+2009-09-26 - DirectoryOpus 4.18.26
+* New ReAction progress indicator. Still early in development.
+
+2009-09-29 - DirectoryOpus 4.18.27
+* 'Version' command readded. Displays version string from files.
+
+2009-09-30 - DirectoryOpus 4.18.28
+* Removed memory display in the clock bar, doesn't make sense in OS4.1.
+
+2009-10-01 - DirectoryOpus 4.18.29
+* Mouse wheel now changes gadget bank when used over that area.
+
+2009-10-05 - DirectoryOpus 4.18.30
+* TextViewer has been rewritten using Reaction. Needs updating.
+
+2009-10-11 - DirectoryOpus 4.18.31
+* Search implemented in the new text viewer.
+
+2009-10-12 - DirectoryOpus 4.18.32
+* Fixed abort in recursive hunt function.
+
+2009-10-12 - DirectoryOpus 4.18.33
+* Rewrote picture viewer into a simple Reaction window.
+
+2009-10-14 - DirectoryOpus 4.18.34
+* Fixed the new picture viewer to actually work as it should.
+
+2009-10-20 - DirectoryOpus 4.18.35
+* Implemented hex view in the text viewer.
+
+2009-11-28 - DirectoryOpus 4.18.36
+* Fixed serious filter bug in the recursive delete function.
+
+2010-01-03 - DirectoryOpus 4.18.37
+* Reverted back to the old text-viewer. Reaction is just to slow :(
+
+**********************End of ZeroHero changes**********************
+
+2012-08-08 - DirectoryOpus 4.18.38
+* Fixed Hex search to work as described in the DirectoryOpus4 Amigaguide
+  documentation. Entering "$" at the beginning of the search string
+  followed by hex chars will perform a Hex search. Entering "$$" followed
+  by text chars will search for a text string with beginning with "$".
+
+2012-08-12 - DirectoryOpus 4.18.38
+* Replace outdated amigaguide documentation with more up-to-date version.
+
+2012-08-17 - DirectoryOpus 4.18.38
+* Renamed repository catalogs directory as locale to avoid confusion when
+  creating translation catalogs. Updated makefiles accordingly.
+* Updated catalog description (.cd) files.
+* Added locale makefile to automate locale catalog maintenance & compiling.
+* Added catalog build to main makefile.
+
+2012-08-23 - DirectoryOpus 4.18.38 (renamedata.c)
+* Adjusted gadget buffer lengths to eliminate crash that occurs since the
+  definition of FILEBUF_SIZE was changed to 256.
+
+2012-08-23 - DirectoryOpus 4.18.38 (main13.c)
+* Switched getroot() volume name copy to use IDOS->CopyStringBSTRToC().
+
+2012-08-25 - DirectoryOpus 4.18.38 (COPYING)
+* Added license notice.
+
+2012-08-25 - DirectoryOpus 4.18.38 (locale/makefile)
+* Changed destination for catalog directory.
+
+2012-08-25 - DirectoryOpus 4.18.38 (main Makefile)
+* Added release target for easier program releases.
+
+2012-08-30 - DirectoryOpus 4.18.38 (data.c & dopusdata.h)
+* Commented out unused variables to eliminate unnecessary compiler warnings.
+
+2012-08-30 - DirectoryOpus 4.18.38 - (icondata.c)
+* Added qualifier to quotes ("") in project icon DiskObject structure.
+
+2012-08-30 - DirectoryOpus 4.18.38 (launchexternal.c)
+* Corrected sprintf() conversion identifiers in dopus_print().
+
+2012-09-01 - DirectoryOpus 4.18.38 (dopusproto.h & main12.c)
+* The get_device_task() function was commented out because it's only
+  use was replaced with IDOS->DevNameFromLock() in  main2.c
+
+2012-09-01 - DirectoryOpus 4.18.38 (main2.c)
+* Replaced code that uses get_device_task() to get a device name
+  with an IDOS->DevNameFromLock() function call.
+* Changed obsolete file type identifiers with ENTRY_FILE & ENTRY_DIRECTORY.
+
+2012-09-01 - DirectoryOpus 4.18.38 (main.c main1.c main4.c)
+* Added (char *) qualifier to strstri() function calls.
+
+2012-09-04 - DirectoryOpus 4.18.38 (main17.c)
+* Added qualifiers to address arguments passed to modify() function.
+* Added qualifier to string comparison that uses strstri() function.
+
+2012-09-28 - DirectoryOpus 4.18.38 (dopus.h)
+* Added ENTRY_LINK definition so that obsolete ST_SOFTLINK can be eliminated.
+
+2012-09-28 - DirectoryOpus 4.18.38 (select.c)
+* Replaced soft-link resolution code that uses deprecated functions
+  Examine() and Readlink(). OS4 DOS automatically resolves soft links.
+* Changed obsolete ST_SOFTLINK to ENTRY_LINK.
+
+2012-09-28 - DirectoryOpus 4.18.38 (makelinkdata.c)
+* Fixed makelink() function. Soft link creation was broken for OS4.
+* Added missing IDOS->UnLock() in makelink() function.
+* Corrected invalid conditional expression in getmakelinkdata()
+  function that was setting incorrect mode (changed type to *type).
+* Added relative soft link creation.
+
+2012-09-28 - DirectoryOpus 4.18.38 (archive.c custom.c main4.c main22.c)
+* Changed obsolete filetype identifiers and numbers with ENTRY_FILE
+  and ENTRY_DIRECTORY identifiers.
+
+2012-09-28 - DirectoryOpus 4.18.38 (main.c)
+* Disabled C library break handling (fixes some abort crashes).
+* Changed string qualifier.
+
+2012-09-28 - DirectoryOpus 4.18.38 (main18.c)
+* Added DevNameFromLock() function call to eliminate errors when copying
+  relative directory soft links.
+
+2012-09-28 - DirectoryOpus 4.18.38 (main22.c)
+* Changed addition of files to destination lister so that copied
+  "linked" files are displayed as normal files.
+* Added code to prevent a directory link "move" from deleting the files in
+  in the linked directory. Since Dopus currently copys linked files instead
+  of reproducing links, a destination directory with the same name as the
+  the directory link was created and files copied from the linkded directory
+  were deleted in the linked directory. The directory link was deleted after
+  the copy but the linked directory became an empty directory. That's probably
+  not what the user would expect so moving a directory link removes the link
+  after copying but leaves the linked directory intact.
+
+2012-10-02 - DirectoryOpus 4.18.38 (archive.c)
+* Added setting of protection bits when extracting an archive.
+
+2012-10-03 - DirectoryOpus 4.18.38 (main.c)
+* Main window changed to NOT open active and take the focus if
+  DirectoryOpus is opened behind Workbench.
+* Added missing "break" in CLI argument parsing.
+
+2012-10-06 - DirectoryOpus 4.18.38 (All _rev.h files)
+* Updated versions & dates.
+* Released binary of repository revision 427
+
+*******************************************************************
+
+2012-10-12 - data.c dopusdata.h
+* Added global variable for copy buffer.
+* Added global variable for optional directory replacement method.
+
+2012-10-12 - main20.c
+* Added copy buffer deallocation to Quit() function.
+
+2012-10-12 - main5.c
+* Moved name substitution in findfile() to dofindfile() in main15.c
+  because it caused MOVEAS & COPYAS from an archive to remove the
+  wrong file from the destination lister.
+-- Fixes tracker bug #13
+* Added a "read-protected" check in CopyFile() function to avoid
+  unexpected destination file deletion.
+* Fixes tracker bug #7 (In conjunction with changes to main22.c)
+* Switched to a global buffer variable so that the same buffer can be used
+  for all copy and move operations instead of allocating a buffer for each
+  file copy. Buffer memory is deallocated in Quit() function (main20.c).
+* Increased buffer size to speed up large file copying.
+
+2012-10-19 - main14.c
+* Added checkexist() function to check file existance in multi-assign
+  directories before calling "CheckExist" Dopus4 library function.
+* Added examineobject() function that finds the correct path of a
+  file in the primary assignment of multi-assign directories before
+  calling IDOS->ExamineObjectTags() to return examine-data.
+
+2012-10-21 - main15.c
+* Added dofindfile() function that does name substitution for archives
+  before calling findfile() and removed that substitution from main5.c
+  because it caused problems with MOVEAS and COPYAS from an archive.
+* Added display image identifier to simplerequest() function calls
+  for all requesters.
+
+2012-10-21 - main18.c
+* Replaced IDOpus->CheckExist() function call in copymakedir() function
+  to new checkexist() function call. This fixes problems when copying
+  directories to multi-assign directories. Along with with changes to
+  main8.c and main22.c this fixes tracker bug #15 for directory
+  copies to multi-assign directories.
+-- Fixes tracker bug #15
+* Added a check for successful file copy before file deletion.
+
+2012-10-21 - main8.c
+* Added requester for copying a directory when the directory already
+  exists.
+* Changed destination IDOS->ExamineObjectTags() function call in the
+  checkexistreplace() function to new examineobject() function call to
+  prevent errors when copying to a multi-assign directory.
+* Replaced IDOpus->CheckExist() function call in checkexistreplace()
+  function to new checkexist() function call to  prevent errors when
+  copying to  a multi-assign directory.
+
+2012-11-01 - dopusproto.h
+* Added image flag to simplerequest() prototype.
+
+2012-11-01 - main19.c
+* Switched requester type in simplerequest() function to the DOS
+  function TimedDosRequester() with image purpose indicator.
+
+2012-11-01 - doerror.c
+* Added display image identifier to simplerequest() function call
+  in checkerror() function.
+
+2012-11-01 - doidcmp.c
+* Added display image identifier to simplerequest() function call
+  for "Quit" requester.
+
+2012-11-01 - main10.c
+* Added display image identifier to simplerequest() function call
+  for "Rexx not running" warning requester.
+
+2012-11-01 - main11.c
+* Added display image identifier to simplerequest() function call
+  for "Quit" requester.
+
+2012-11-01 - main16.c
+* Added display image identifier to simplerequest() function call
+  for "Help not available" requester.
+
+2012-11-01- main18.c
+* Added display image identifier to simplerequest() function call
+  for "Continue search" requester.
+
+2012-11-09 - buffers.c custom.c main.c main10.c main11.c main14.c
+              main16.c main16.c main20.c main22.c
+* Added display image identifier to simplerequest() function calls.
+
+2012-11-09 - main17.c
+* Updated simplerequest() function calls with image identifiers.
+* Fixed several command failures that resulted from a previous
+  change of case-insensitive string comparisons to case-sensitive
+  string comparisons.
+--Fixes tracker bug #10
+
+2012-11-13 - main22.c
+* Added a source window archive check to the MOVE command to eliminate
+  an error that caused the file to be silently copied afterward.
+-- Fixes tracker bug #17
+* Changed several IDOpus->CheckExist() function calls to new checkexist()
+  function (added to main14.c) to check file existance in multi-assign
+  directories. Eliminates false file-existance-check results.
+-- Fixes tracker bug #15
+* Fixed error when encrypting a file from an archive by adding archive
+  check at line 2003.
+* Added display image identifier to simplerequest() function calls
+  for all requesters.
+* Fixed directory datestamp, protection & comment by adding a requester
+  to choose between applying the change to the directory and all it's
+  contents or just the directory itself. Previously, all files in the
+  directory were changed which may not be what a user would expect.
+-- Fixes tracker bug #9
+* Eliminated extra DOS requester when attempting to copy a directory to
+  a copy-protected device.
+* Removed file deletion in FUNC_COPY that caused destination file loss
+  if source file was read protected. Along with changes to CopyFile()
+  function in main5.c this fixes tracker bug #7.
+
+2012-11-18 - main.c
+* Fixed crash when Dopus4 was deiconified to a closed public screen.
+  Dopus4 will now open on Workbench when deiconified if the screen it
+  was iconified from has been closed.
+--Fixes tracker bug #12
+
+2012-11-18 - main20.c
+* Changed checkwindowquit() function to retry guest window check
+  instead of closing guest windows and leaving them in a permanent
+  wait state.
+
+2012-11-18 - locale/ all files
+* Added new string definitions to DOpus.cd.
+* Updated DOpus.ct catalog translation files with new strings.
+* Removed unused string definitions from catalog description and
+  translation files.
+* Bumped catalog version and date in all locale files.
+
+2012-11-18 - library-os4/main/ReadStringFile.c
+* Bumped catalog version requirement so Dopus won't load old catalogs.
+
+2012-11-18 - dopus.library 22.42 (dopus.library_rev.h)
+* Updated library revision because of changes to catalog version requirement.
+
+2012-11-19 - Makefile
+* Fixed dummy target error message suppression in main makefile.
+
+2012-11-19 - makelinkdata.c
+* Fixed error reporting. Was reporting same error for all failures.
+
+2012-11-19 - dopusproto.h
+* Added prototype for new checkexist() function in main14.c
+* Added prototype for new examineobject() function in main14.c
+
+2012-11-29 - program-os4/dopusflags.h
+* Added REPLACE_MERGE flag for future use.
+
+2012-11-29 - program-os4/main8.c
+* Changed the checkexistreplace() "rename" argument to "type" in order to
+  distinguish between a Copy and a Move.
+
+2012-12-07 - program-os4/main.c
+* Added check for Tooltype REPLACEDIRS to set a variable for switching
+  to actual replace for COPY and MOVE when "Replace" is selected in the
+  "directory exists" requester.
+* Added -r argument as shell equivalent of REPLACEDIRS Tooltype.
+
+2012-12-07 - program-os4/main22.c
+* Replaced obsolete FIBF_ARCHIVE and FIBF_SCRIPT flags with new flags.
+* Added actual "replace" functionality to COPY and MOVE functions when
+  a destination directory already exists and Tooltype REPLACEDIRS is set.
+* Fixed RENAME function to show new filename in a lister when a name
+  already exists and the name is changed for the file that is being
+  renamed.
+* Fixed infinite recurse that occurred when user copied or moved a
+  directory into one of it's subdirectories.
+* Fixed skipall option broken by earlier changes.
+
+2012-12-08 - history-os4/DirectoryOpus-ChangeLog
+* Updated with latest changes.
+
+2012-12-08 - program-os4/DirectoryOpus_rev.h
+* Bumped subrevision for next release.
+* Released Revision 559 ((DirectoryOpus 4.18.40)
+
+*******************************************************************
+
+2015-01-14 - dopusrt-os4/main.c
+* Added missing arguments check in DopusRT (if argc < 2).
+* Updated with new OS4 CommandLineInterface structure element names.
++ Committed revision 561.
+
+2015-01-20 - all
+* Updated function names, includes etc. for OS4 SDK 53.24.
+* Changed to use newer XadMaster includes (from OS4Depot).
++ Committed revision 562.
+
+2015-01-20 - all
+* Updated more function names, includes etc. for OS4 SDK 53.24.
++ Committed revision 563.
+
+2015-01-22 - program-os4/view.c
+* Fixed array declarations and string copies.
+* Fixed access of view_message structure after memory freed.
++ Committed revision 564.
+
+2015-02-04 - program-os4/view.c program-os4/view.h program-os4/main.c
+             program-os4/main19.c program-os4/main20.c
+             program-os4/launchexternal.c
+* Fixed closure of Read windows or screens when quitting Dopus4
+  or when returning with changes from ConfigOpus.
+* Fixed reopening of Dopus4 on front screen when returning from
+  ConfigOpus changes if Dopus4 was initially started with "BEHINDWB".
+* Fixed crash in ANSIRead. -- Fixes tracker bug #19
+* Changed "foreign window requester" to open on Dopus4 screen when
+  quitting Dopus4.
+* Fixed launching of Read (dopus_view) processes.
++ Committed revision 565.
+
+2015-02-04 - history-os4
+* Updated history files
++Committed revision 566.
+
+2015-02-06 - history-os4/DirectoryOpus-ChangeLog program-os4/main22.c
+
+* Fixed copying of directories from archives.
+* Updated DirectoryOpus-ChangeLog.
++ Committed revision 567.
+
+2015-02-12 - program-os4/main16.c  program-os4/view.c
+* Fixed failure to unlock public screens after function call failures.
++ Committed revision 568.
+
+2015-02-13 - locale/DOpus4.cd
+* Updated "alien windows" requester text to match new previously
+  updated requester actions.
++ Committed revision 569.
+
+2015-02-13 - all rev.h files
+* Updated versions (subrevisions) for next release.
++ Committed revision 570.
+
+2015-02-14 - locale/  s/
+* Updated Dopus4_Config.cd and Dopus4 program translations.
+* Updated locale makefile to handle added czech translation.
+* Added Czech and Polish help files.
++ Committed revision 571.
+
+2015-02-14 - history-os4/
+* Updated history files
++ Committed revision 572.
+
+2015-02-15 - external & program-os4/makefile
+* Added "external" directory containing header files (includes)
+  for popupmenu and xadmaster libraries. Anyone with an AmigaOS4 SDK
+  should now be able to check out the Dopus4 sources and compile
+  Dopus4 from the toplevel directory by entering "make".
+* Updated the Dopus4 program makefile to use the "external" directory
+  for additional header files.
++ Committed revision 573.
+
+2015-02-20 - s/
+* Added German help files.
++ Committed revision 574.
+
+2015-02-21 - locale/
+* Updated locale definition & translation files with changed
+  protection bit names for OS4 (Hidden is now Hold).
+* Added French translation file for Dopus4 program.
++ Committed revision 575.
+
+2015-02-22 - history-os4/ (DirectoryOpus 4.18.41)
+* Updated history files
++ Committed revision 577.
+
+2015-02-22 - locale/
+* Updated French and Czech translations.
++ Committed revision 578.
++ Released repository revision 578. (DirectoryOpus 4.18.41)
+
+*******************************************************************
+
+2015-03-27 - All header files (xxx.h)
+* Consolidated all iff definitions & eliminated duplicated iff definitions.
+* Added missing pragma pack directives to all header files.
++ Committed repository revision 579.
+
+2015-03-27 - program-os4/main.c library-os4/Makefile
+* Updated application library interface opening version to 2
+  to match current OS4 SDK includes.
+* Changed some flags in the library makefile.
++ Committed repository revision 580.
+
+2015-04-20 - program-os4/main15.c program-os4/main5.c history-os4/
+* Fixed a problem with filetype failures when double-clicking a file by
+  removing a previously added archive content copying workaround.
+* Bumped the program revision for next release. (DirectoryOpus 4.18.42)
+* Improved the config file included in the distribution archive.
+* Updated History files.
++ Committed repository revision 582.
++ Released repository revision 582. (DirectoryOpus 4.18.42)
+
+*******************************************************************
+
+2015-04-21 - program-os4/main22.c include-os4/dopus/debug.h
+* Fixed removal of wrong file from destination lister when doing
+  a copyas from an archive.
+* Added a debug definition file.
++ Committed revision 583.
+
+2015-04-27 - program-os4/main22.c|Makefile|dopus.h|DirectoryOpus_rev.h
+* Improved the program makefile.
+* Added include of debug header file to dopus.h.
+* Fixed copying of same-named directories from an archive.
+* Bumped program revision for next release.
++ Committed revision 585.
+
+2015-04-27 - include-os4/libraries/dopus.h
+* Eliminated some compiler warnings by fixing some "char" & "const char"
+  declarations.
++ Committed revision 588.
+
+2015-04-28 - history-os4/
+* Updated history files.
++ Committed revision 590.
++ Released repository revision 590. (DirectoryOpus 4.18.43)
+
+*******************************************************************
+
+2015-04-28 - DirectoryOpus.guide
+* Updated guide copyright dates etc.
+Committed revision 592.
+
+2015-05-05 - program-os4/ config-os4/ library-os4
+* Replaced all AllocMem() and FreeMem() function calls with AllocVec()
+  and FreeVec() function calls.
++ Committed revision 593.
+
+2015-05-08 - program-os4/
+* Replaced all deprecated memory allocation functions with Dopus4
+  functions that use the OS4 AllocvecTags() function.
+* Modified makefiles to make compiler text output more readable.
++ Committed revision 594.
+
+2015-05-12 - program-os4/ library-os4/main/RawkeyToStr.c
+* Replaced all deprecated msgport & iorequest creation functions.
++ Committed revision 595.
+
+2015-05-17 - program-os4/
+* Added type casting to numerous function calls to eliminate compiler warnings.
++ Committed revision 597.
+
+2015-05-20 - program-os4/
+* Removed disabled (commented out) string functions from program sources.
++ Committed revision 599.
+
+2015-06-16 - program-os4
+* Replaced all unbounded string functions and dopus.library string functions
+  with size limited C library string functions. (strlcpy, snprintf etc.)
++ Committed revision 604.
+
+2015-07-01 - docs/english/Readme.txt
+* Added readme file to the diropus4 repository.
+Committed revision 607.
+
+2015-07-03 - program-os4/DirectoryOpus_rev.h (DirectoryOpus 4.18.44)
+* Updated version (subrevision) for next release.
++ Committed revision 609.
+
+2015-07-12 - main22.c recurse.c
+* Fixed directory sizes displayed in a lister when searching for a
+  filename (or pattern) in multiple directories with the hunt command.
+* Fixed a hunt command failure to highlight the found file when the file
+  was located in a subdirectory of the directory being searched. When the
+  user selected the OK button in the "Shall I go there?" requester,
+  the hunt command would display a requester stating that the file was
+  not found but then load the directory where the file was located.
++ Committed revision 612.
+
+2015-07-13 - extras/* extras/icons
+* Added "extras" directory with files needed for a release.
++ Committed revision 613.
+
+2015-07-14 - program-os4/makefile config-os4/dopus.h
+* Added serial debug output target to program makefile.
+* Changed proto/dopus.h to include dopus/debug.h for enabling serial
+  debug output in all DirectoryOpus components.
+* Removed debug header inclusion from dopus.h since it's now
+  included with the library proto header.
+* Updated release target in main makefile.
++ Committed revision 614.
+
+2015-07-26 - history-os4/* docs/english/Readme.txt Makefile
+             extras/DirectoryOpus.CFG extras/icons/DirectoryOpus.info
+             locale/ program-os4/main20.c
+* Fixed a crash in the Dopus4 text viewer. If Dopus4 was on the
+  Workbench screen and the text viewer was open when the user quit
+  the Dopus4 program, the viewer would crash (Grim readper).
+* Updated history files and readme.
+* Added debug files to release target in main makefile.
+* Added a missing Tooltype to the DirectoryOpus icon.
+* Changed some button colors in config example.
+* Changed the copyright in about window.
++ Committed revision 615.
+
+*******************************************************************
+
