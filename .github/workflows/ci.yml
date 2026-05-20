@@ -7,6 +7,18 @@ on:
     branches: [main]
 
 jobs:
+  testability-gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Enforce test updates with source changes
+        run: ./scripts/require-tests-for-source-changes.sh
+
   build-and-test:
     runs-on: macos-latest
     steps:
