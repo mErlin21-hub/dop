@@ -13,6 +13,7 @@ struct FileListPaneView: View {
     @ObservedObject var viewModel: PaneViewModel
     let isActive: Bool
     let onActivate: () -> Void
+    let onDropProviders: ([NSItemProvider]) -> Bool
 
     @State private var quickFilter: String = ""
     @State private var sortColumn: SortColumn = .name
@@ -181,6 +182,22 @@ struct FileListPaneView: View {
 
                         Divider()
 
+                        Button("Copy") {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            pasteboard.writeObjects([entry.url as NSURL])
+                        }
+
+                        Button("Duplicate") {
+                            Task { await viewModel.duplicate(entry) }
+                        }
+
+                        Button("Compress \"\(entry.name)\"") {
+                            Task { await viewModel.compress(entry) }
+                        }
+
+                        Divider()
+
                         Button("Rename…") {
                             promptRename(entry)
                         }
@@ -202,8 +219,13 @@ struct FileListPaneView: View {
                         row.simultaneousGesture(TapGesture(count: 1).onEnded {
                             handleDirectoryClick(entry)
                         })
+                        .onDrag {
+                            NSItemProvider(object: entry.url as NSURL)
+                        }
                     } else {
-                        row
+                        row.onDrag {
+                            NSItemProvider(object: entry.url as NSURL)
+                        }
                     }
                 }
                 .width(min: 180, ideal: 320)
@@ -227,6 +249,7 @@ struct FileListPaneView: View {
                 .width(min: 130, ideal: 170)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
             .onChange(of: viewModel.selectedIDs) { _, newValue in
                 guard let selectedID = newValue.first else {
                     lastSelectedID = nil

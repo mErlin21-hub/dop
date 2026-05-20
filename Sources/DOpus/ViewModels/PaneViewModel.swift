@@ -234,6 +234,101 @@ final class PaneViewModel: ObservableObject {
         }
     }
 
+    func duplicate(_ entry: FileEntry) async {
+        let destination = uniqueSiblingURL(for: entry.url, suffix: " copy")
+        do {
+            try fileManager.copyItem(at: entry.url, to: destination)
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "duplicate",
+                payload: [
+                    "from": entry.url.path,
+                    "to": destination.path
+                ]
+            )
+            await load()
+        } catch {
+            errorMessage = "Duplicate failed: \(error.localizedDescription)"
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "duplicate-failed",
+                payload: [
+                    "from": entry.url.path,
+                    "to": destination.path,
+                    "error": error.localizedDescription
+                ]
+            )
+        }
+    }
+
+    func compress(_ entry: FileEntry) async {
+        let zipURL = uniqueSiblingURL(for: entry.url.deletingPathExtension().appendingPathExtension("zip"), suffix: "")
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = [
+            "-c",
+            "-k",
+            "--sequesterRsrc",
+            "--keepParent",
+            entry.url.lastPathComponent,
+            zipURL.lastPathComponent
+        ]
+        process.currentDirectoryURL = entry.url.deletingLastPathComponent()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+
+            guard process.terminationStatus == 0 else {
+                throw NSError(domain: "DOpus", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: "ditto returned \(process.terminationStatus)"])
+            }
+
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "compress",
+                payload: [
+                    "from": entry.url.path,
+                    "to": zipURL.path
+                ]
+            )
+            await load()
+        } catch {
+            errorMessage = "Compress failed: \(error.localizedDescription)"
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "compress-failed",
+                payload: [
+                    "from": entry.url.path,
+                    "to": zipURL.path,
+                    "error": error.localizedDescription
+                ]
+            )
+        }
+    }
+
+    private func uniqueSiblingURL(for url: URL, suffix: String) -> URL {
+        let directory = url.deletingLastPathComponent()
+        let ext = url.pathExtension
+        let baseName: String
+        if ext.isEmpty {
+            baseName = url.lastPathComponent
+        } else {
+            baseName = String(url.lastPathComponent.dropLast(ext.count + 1))
+        }
+
+        var attempt = 0
+        var candidate: URL
+        repeat {
+            let numberedSuffix = attempt == 0 ? suffix : "\(suffix) \(attempt)"
+            let fileName = ext.isEmpty ? baseName + numberedSuffix : baseName + numberedSuffix + "." + ext
+            candidate = directory.appendingPathComponent(fileName)
+            attempt += 1
+        } while fileManager.fileExists(atPath: candidate.path)
+
+        return candidate
+    }
+
     func logSelectionIfChanged(label: String) {
         guard selectedIDs != previousSelectionSnapshot else { return }
         previousSelectionSnapshot = selectedIDs

@@ -16,6 +16,9 @@
 - Double-click folder open respects the macOS system double-click interval.
 - Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.
 - File rows include Quick Look action.
+- Drag rows out of the app as file URLs.
+- Drop files/folders into a pane to copy into that pane path.
+- Context menu now includes Finder-like actions: Copy item reference, Duplicate, and Compress.
 
 ## Active Pane Model
 

@@ -17,10 +17,19 @@ Right-click on a row for native file actions:
 
 - Open / Open Folder
 - Open in Finder
+- Copy item reference
+- Duplicate
+- Compress
 - Rename
 - Move to Trash
 - Copy Path
 - Quick Look (files)
+
+## Drag and Drop
+
+- Drag one or more rows out of a pane as file URLs.
+- Drop files/folders into either pane to copy into that pane's current path.
+- Drop transfer uses current conflict policy handling (Ask/Overwrite/Skip/Rename).
 
 ## Debug Bridge
 

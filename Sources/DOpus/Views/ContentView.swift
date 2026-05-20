@@ -1,7 +1,25 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct ContentView: View {
+    private final class DropURLCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private var urls: [URL] = []
+
+        func append(_ url: URL) {
+            lock.lock()
+            urls.append(url)
+            lock.unlock()
+        }
+
+        func snapshot() -> [URL] {
+            lock.lock()
+            defer { lock.unlock() }
+            return urls
+        }
+    }
+
     private enum PaneSide: String {
         case left
         case right
@@ -38,14 +56,20 @@ struct ContentView: View {
                     title: "Left Pane",
                     viewModel: leftPane,
                     isActive: activePane == .left,
-                    onActivate: { activePane = .left }
+                    onActivate: { activePane = .left },
+                    onDropProviders: { providers in
+                        handleDrop(providers: providers, to: .left)
+                    }
                 )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 FileListPaneView(
                     title: "Right Pane",
                     viewModel: rightPane,
                     isActive: activePane == .right,
-                    onActivate: { activePane = .right }
+                    onActivate: { activePane = .right },
+                    onDropProviders: { providers in
+                        handleDrop(providers: providers, to: .right)
+                    }
                 )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -354,6 +378,71 @@ struct ContentView: View {
 
     private func toggleActivePane() {
         activePane = activePane == .left ? .right : .left
+    }
+
+    private func handleDrop(providers: [NSItemProvider], to destinationPane: PaneSide) -> Bool {
+        let fileProviders = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }
+        guard !fileProviders.isEmpty else { return false }
+
+        activePane = destinationPane
+
+        let group = DispatchGroup()
+        let collector = DropURLCollector()
+
+        for provider in fileProviders {
+            group.enter()
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                defer { group.leave() }
+                guard let data,
+                      let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
+                collector.append(url)
+            }
+        }
+
+        group.notify(queue: .main) {
+            Task {
+                await runDropTransfer(urls: collector.snapshot(), destinationPane: destinationPane)
+            }
+        }
+        return true
+    }
+
+    @MainActor
+    private func runDropTransfer(urls: [URL], destinationPane: PaneSide) async {
+        let uniqueURLs = Array(Set(urls.map { $0.standardizedFileURL }))
+        guard !uniqueURLs.isEmpty else { return }
+
+        operationError = nil
+        progress = nil
+        operationLog.removeAll(keepingCapacity: true)
+
+        let destination = destinationPane == .left ? leftPane.currentURL : rightPane.currentURL
+        let conflicts = uniqueURLs.filter { source in
+            let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
+            return FileManager.default.fileExists(atPath: destinationURL.path)
+        }.count
+
+        operationLog.append("Start: drop-copy \(uniqueURLs.count) item(s) -> \(destination.path)")
+        await DebugEventLogger.shared.log(
+            category: "copy",
+            action: "drop-start",
+            payload: [
+                "count": String(uniqueURLs.count),
+                "destination": destination.path,
+                "policy": selectedConflictPolicy.rawValue,
+                "conflicts": String(conflicts)
+            ]
+        )
+
+        if selectedConflictPolicy == .ask && conflicts > 0 {
+            pendingTransfer = PendingTransfer(mode: .copy, sources: uniqueURLs, destination: destination, conflicts: conflicts)
+            showConflictResolver = true
+            return
+        }
+
+        runTransfer(mode: .copy, sources: uniqueURLs, destination: destination, policy: selectedConflictPolicy)
     }
 
     private func installKeyMonitorIfNeeded() {
