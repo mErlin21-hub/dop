@@ -1,0 +1,28 @@
+# DOpus (macOS SwiftUI)
+
+Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
+
+## Quick Start
+
+- Build: `swift build`
+- Test: `swift test`
+- Run app: `swift run DOpus`
+
+## Documentation
+
+- Docs index: [docs/README.md](docs/README.md)
+- Architecture: [docs/architecture.md](docs/architecture.md)
+- Built features: [docs/features.md](docs/features.md)
+- Debug bridge and operations: [docs/operations.md](docs/operations.md)
+- Agent quick context: [docs/agent-context.md](docs/agent-context.md)
+
+## Commit Policy
+
+Documentation updates are required when source files change.
+
+- Local pre-commit hook enforces source-to-doc updates.
+- CI also enforces the same rule on pull requests.
+
+Hook setup:
+
+- Run: `./scripts/install-git-hooks.sh`

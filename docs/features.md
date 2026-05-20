@@ -1,0 +1,48 @@
+# Built Features (Current)
+
+## File Browsing
+
+- Dual-pane layout with independent path/navigation state.
+- Per-pane back, forward, and up navigation.
+- Double-click directory open.
+- Folder picker to set pane path.
+
+## File List UX
+
+- Table columns: Name, Kind, Size, Modified.
+- Quick filter by name/kind.
+- Sort controls and direction toggle.
+- Per-pane folder/file/bytes summary and selected-size summary.
+
+## Active Pane Model
+
+- One pane is marked Active with visual emphasis.
+- Tab toggles active pane.
+- Transfer operations execute from Active pane to the other pane.
+
+## Transfer Engine
+
+- Copy and Move operations.
+- Conflict policies:
+  - Ask (resolved in UI before transfer)
+  - Overwrite
+  - Skip
+  - Rename (creates unique name, e.g. file (1).txt)
+- Same-path guard prevents destructive source==destination operations.
+- Progress reports mode/action/count and current item.
+- Progress UI hides after completion/cancel/error.
+
+## System and Diagnostics
+
+- Live CPU and memory footer.
+- Operation log in UI.
+- JSONL debug event log.
+- Local debug bridge on localhost:8787.
+
+## Test Coverage (High Level)
+
+- Directory listing behavior.
+- Copy progress flow.
+- Same-path guard behavior.
+- Conflict policy behavior: overwrite, skip, rename.
+- Move semantics and progress mode/action.
