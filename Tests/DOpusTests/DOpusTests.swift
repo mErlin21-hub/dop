@@ -36,7 +36,7 @@ final class DOpusTests: XCTestCase {
         FileManager.default.createFile(atPath: one.path, contents: Data("one".utf8))
         FileManager.default.createFile(atPath: two.path, contents: Data("two".utf8))
 
-        let updates = await fs.copyItems([one, two], to: dst)
+        let updates = await fs.copyItems([one, two], to: dst, policy: .overwrite)
         var last: CopyProgress?
         for try await progress in updates {
             last = progress
@@ -49,6 +49,8 @@ final class DOpusTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: copiedTwo.path))
         XCTAssertEqual(last?.completedItems, 2)
         XCTAssertEqual(last?.totalItems, 2)
+        XCTAssertEqual(last?.mode, .copy)
+        XCTAssertEqual(last?.action, "copied")
     }
 
     func testCopyItemsSameSourceAndDestinationReturnsErrorAndKeepsFile() async throws {
@@ -61,7 +63,7 @@ final class DOpusTests: XCTestCase {
         let file = root.appendingPathComponent("sample.txt")
         FileManager.default.createFile(atPath: file.path, contents: Data("sample".utf8))
 
-        let stream = await fs.copyItems([file], to: root)
+        let stream = await fs.copyItems([file], to: root, policy: .overwrite)
 
         do {
             for try await _ in stream {
@@ -72,5 +74,88 @@ final class DOpusTests: XCTestCase {
         }
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testCopyOverwriteReplacesDestinationContent() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "overwrite")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let srcFile = src.appendingPathComponent("file.txt")
+        let dstFile = dst.appendingPathComponent("file.txt")
+        FileManager.default.createFile(atPath: srcFile.path, contents: Data("new".utf8))
+        FileManager.default.createFile(atPath: dstFile.path, contents: Data("old".utf8))
+
+        let stream = await fs.copyItems([srcFile], to: dst, policy: .overwrite)
+        for try await _ in stream { }
+
+        let copied = try Data(contentsOf: dstFile)
+        XCTAssertEqual(String(data: copied, encoding: .utf8), "new")
+    }
+
+    func testCopySkipKeepsExistingDestinationContent() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "skip")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let srcFile = src.appendingPathComponent("file.txt")
+        let dstFile = dst.appendingPathComponent("file.txt")
+        FileManager.default.createFile(atPath: srcFile.path, contents: Data("new".utf8))
+        FileManager.default.createFile(atPath: dstFile.path, contents: Data("old".utf8))
+
+        var last: CopyProgress?
+        let stream = await fs.copyItems([srcFile], to: dst, policy: .skip)
+        for try await update in stream { last = update }
+
+        let kept = try Data(contentsOf: dstFile)
+        XCTAssertEqual(String(data: kept, encoding: .utf8), "old")
+        XCTAssertEqual(last?.action, "skipped")
+    }
+
+    func testCopyRenameCreatesUniqueDestinationFile() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "rename")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let srcFile = src.appendingPathComponent("file.txt")
+        let dstFile = dst.appendingPathComponent("file.txt")
+        FileManager.default.createFile(atPath: srcFile.path, contents: Data("new".utf8))
+        FileManager.default.createFile(atPath: dstFile.path, contents: Data("old".utf8))
+
+        let stream = await fs.copyItems([srcFile], to: dst, policy: .rename)
+        for try await _ in stream { }
+
+        let renamedFile = dst.appendingPathComponent("file (1).txt")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dstFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: renamedFile.path))
+    }
+
+    func testMoveItemsMovesFileAndReportsMode() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "move")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let srcFile = src.appendingPathComponent("file.txt")
+        FileManager.default.createFile(atPath: srcFile.path, contents: Data("payload".utf8))
+
+        var last: CopyProgress?
+        let stream = await fs.moveItems([srcFile], to: dst, policy: .overwrite)
+        for try await update in stream { last = update }
+
+        let movedFile = dst.appendingPathComponent("file.txt")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: srcFile.path))
+        XCTAssertEqual(last?.mode, .move)
+        XCTAssertEqual(last?.action, "moved")
+    }
+
+    private func makeSourceAndDestinationRoot(prefix: String) throws -> (URL, URL, URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dopus-test-\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        let dst = root.appendingPathComponent("dst", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+        return (root, src, dst)
     }
 }

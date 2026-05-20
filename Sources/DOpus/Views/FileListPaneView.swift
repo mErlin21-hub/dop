@@ -11,6 +11,8 @@ struct FileListPaneView: View {
 
     let title: String
     @ObservedObject var viewModel: PaneViewModel
+    let isActive: Bool
+    let onActivate: () -> Void
 
     @State private var quickFilter: String = ""
     @State private var sortColumn: SortColumn = .name
@@ -45,8 +47,18 @@ struct FileListPaneView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.headline)
+                if isActive {
+                    Text("Active")
+                        .font(.caption2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.2))
+                        .clipShape(Capsule())
+                }
+            }
 
             HStack(spacing: 8) {
                 Button {
@@ -162,6 +174,9 @@ struct FileListPaneView: View {
                 .width(min: 130, ideal: 170)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onTapGesture {
+                onActivate()
+            }
 
             HStack {
                 Text(viewModel.currentURL.path)
@@ -175,6 +190,17 @@ struct FileListPaneView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(10)
+        .background(isActive ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.05))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isActive ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isActive ? 2 : 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onActivate()
+        }
     }
 
     private func pickFolder() -> URL? {

@@ -6,6 +6,7 @@ enum FileCopyError: LocalizedError {
     case sameSourceAndDestination(URL)
     case overwriteFailed(source: URL, destination: URL, underlying: Error)
     case copyFailed(source: URL, destination: URL, underlying: Error)
+    case moveFailed(source: URL, destination: URL, underlying: Error)
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +20,8 @@ enum FileCopyError: LocalizedError {
             return "Failed to overwrite while copying \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
         case .copyFailed(let source, let destination, let underlying):
             return "Failed to copy \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
+        case .moveFailed(let source, let destination, let underlying):
+            return "Failed to move \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
         }
     }
 }
@@ -57,16 +60,32 @@ actor FileSystemActor {
         }
     }
 
-    func copyItems(_ sources: [URL], to destination: URL) -> AsyncThrowingStream<CopyProgress, Error> {
+    func conflicts(_ sources: [URL], in destination: URL) -> [URL] {
+        sources.filter { source in
+            let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
+            return fileManager.fileExists(atPath: destinationURL.path)
+        }
+    }
+
+    func copyItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
+        transferItems(sources, to: destination, mode: .copy, policy: policy)
+    }
+
+    func moveItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
+        transferItems(sources, to: destination, mode: .move, policy: policy)
+    }
+
+    private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
             Task {
                 do {
                     await DebugEventLogger.shared.log(
                         category: "filesystem",
-                        action: "copy-request",
+                        action: "\(mode.rawValue)-request",
                         payload: [
                             "count": String(sources.count),
-                            "destination": destination.path
+                            "destination": destination.path,
+                            "policy": policy.rawValue
                         ]
                     )
 
@@ -85,23 +104,51 @@ actor FileSystemActor {
                             throw FileCopyError.sourceMissing(source)
                         }
 
-                        let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
+                        var destinationURL = destination.appendingPathComponent(source.lastPathComponent)
                         if source.standardizedFileURL.path == destinationURL.standardizedFileURL.path {
                             throw FileCopyError.sameSourceAndDestination(source)
                         }
 
                         if fileManager.fileExists(atPath: destinationURL.path) {
-                            do {
-                                try fileManager.removeItem(at: destinationURL)
-                            } catch {
-                                throw FileCopyError.overwriteFailed(source: source, destination: destinationURL, underlying: error)
+                            switch policy {
+                            case .ask:
+                                throw FileCopyError.copyFailed(source: source, destination: destinationURL, underlying: NSError(domain: "DOpus", code: 1, userInfo: [NSLocalizedDescriptionKey: "Conflict policy Ask must be resolved by UI before transfer starts."]))
+                            case .skip:
+                                completed += 1
+                                continuation.yield(
+                                    CopyProgress(
+                                        completedItems: completed,
+                                        totalItems: total,
+                                        currentName: source.lastPathComponent,
+                                        mode: mode,
+                                        action: "skipped"
+                                    )
+                                )
+                                continue
+                            case .rename:
+                                destinationURL = uniqueDestinationURL(for: destinationURL)
+                            case .overwrite:
+                                do {
+                                    try fileManager.removeItem(at: destinationURL)
+                                } catch {
+                                    throw FileCopyError.overwriteFailed(source: source, destination: destinationURL, underlying: error)
+                                }
                             }
                         }
 
-                        do {
-                            try fileManager.copyItem(at: source, to: destinationURL)
-                        } catch {
-                            throw FileCopyError.copyFailed(source: source, destination: destinationURL, underlying: error)
+                        switch mode {
+                        case .copy:
+                            do {
+                                try fileManager.copyItem(at: source, to: destinationURL)
+                            } catch {
+                                throw FileCopyError.copyFailed(source: source, destination: destinationURL, underlying: error)
+                            }
+                        case .move:
+                            do {
+                                try fileManager.moveItem(at: source, to: destinationURL)
+                            } catch {
+                                throw FileCopyError.moveFailed(source: source, destination: destinationURL, underlying: error)
+                            }
                         }
 
                         completed += 1
@@ -109,7 +156,9 @@ actor FileSystemActor {
                             CopyProgress(
                                 completedItems: completed,
                                 totalItems: total,
-                                currentName: source.lastPathComponent
+                                currentName: source.lastPathComponent,
+                                mode: mode,
+                                action: mode == .copy ? "copied" : "moved"
                             )
                         )
                     }
@@ -122,5 +171,21 @@ actor FileSystemActor {
                 }
             }
         }
+    }
+
+    private func uniqueDestinationURL(for original: URL) -> URL {
+        let ext = original.pathExtension
+        let baseName = ext.isEmpty ? original.lastPathComponent : String(original.lastPathComponent.dropLast(ext.count + 1))
+        let directory = original.deletingLastPathComponent()
+
+        var attempt = 1
+        var candidate = original
+        while fileManager.fileExists(atPath: candidate.path) {
+            let suffix = " (\(attempt))"
+            let fileName = ext.isEmpty ? baseName + suffix : baseName + suffix + "." + ext
+            candidate = directory.appendingPathComponent(fileName)
+            attempt += 1
+        }
+        return candidate
     }
 }

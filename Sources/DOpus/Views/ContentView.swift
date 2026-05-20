@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct ContentView: View {
+    private enum PaneSide: String {
+        case left
+        case right
+    }
+
     private let fileSystem: FileSystemActor
 
     @StateObject private var leftPane: PaneViewModel
@@ -12,6 +17,10 @@ struct ContentView: View {
     @State private var operationLog: [String] = []
     @StateObject private var systemStats = SystemStatsViewModel()
     @State private var debugBridgeStatus = "Debug Bridge: starting"
+    @State private var selectedConflictPolicy: ConflictPolicy = .ask
+    @State private var showConflictResolver = false
+    @State private var pendingTransfer: PendingTransfer?
+    @State private var activePane: PaneSide = .left
 
     init() {
         let fs = FileSystemActor()
@@ -23,18 +32,41 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                FileListPaneView(title: "Left Pane", viewModel: leftPane)
+                FileListPaneView(
+                    title: "Left Pane",
+                    viewModel: leftPane,
+                    isActive: activePane == .left,
+                    onActivate: { activePane = .left }
+                )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                FileListPaneView(title: "Right Pane", viewModel: rightPane)
+                FileListPaneView(
+                    title: "Right Pane",
+                    viewModel: rightPane,
+                    isActive: activePane == .right,
+                    onActivate: { activePane = .right }
+                )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 12) {
-                Button("Copy Selected Left → Right") {
-                    startCopyLeftToRight()
+                Button("Copy Active → Other") {
+                    startTransfer(mode: .copy)
                 }
-                .disabled(leftPane.selectedIDs.isEmpty || copyTask != nil)
+                .disabled(activeSelectedPane.selectedIDs.isEmpty || copyTask != nil)
+
+                Button("Move Active → Other") {
+                    startTransfer(mode: .move)
+                }
+                .disabled(activeSelectedPane.selectedIDs.isEmpty || copyTask != nil)
+
+                Picker("Conflicts", selection: $selectedConflictPolicy) {
+                    ForEach(ConflictPolicy.allCases, id: \.self) { policy in
+                        Text(policy.label).tag(policy)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(width: 130)
 
                 if copyTask != nil {
                     Button("Cancel") {
@@ -62,7 +94,7 @@ struct ContentView: View {
             if let progress {
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: progress.fraction)
-                    Text("Copying \(progress.currentName) (\(progress.completedItems)/\(progress.totalItems))")
+                    Text("\(progress.action.capitalized) \(progress.currentName) (\(progress.completedItems)/\(progress.totalItems))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -104,63 +136,114 @@ struct ContentView: View {
             systemStats.stop()
             Task { await DebugBridgeServer.shared.stop() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusToggleActivePane)) { _ in
+            toggleActivePane()
+        }
+        .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
+            Button("Overwrite") {
+                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .overwrite)
+            }
+            Button("Skip") {
+                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .skip)
+            }
+            Button("Rename") {
+                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .rename)
+            }
+            Button("Cancel", role: .cancel) {
+                operationLog.append("Cancelled: conflict resolution dialog")
+                pendingTransfer = nil
+            }
+        } message: { pending in
+            Text("\(pending.conflicts) item(s) already exist in destination. Choose how to continue.")
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 4)
     }
 
-    private func startCopyLeftToRight() {
+    private func startTransfer(mode: TransferMode) {
         operationError = nil
         progress = nil
         operationLog.removeAll(keepingCapacity: true)
 
-        let sources = leftPane.selectedURLs()
+        let (sourcePane, destinationPane) = directionalPanes()
+        let sources = sourcePane.selectedURLs()
         guard !sources.isEmpty else { return }
 
-        let destination = rightPane.currentURL
-        operationLog.append("Start: \(sources.count) item(s) -> \(destination.path)")
+        let destination = destinationPane.currentURL
+        let conflicts = sources.filter { source in
+            let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
+            return FileManager.default.fileExists(atPath: destinationURL.path)
+        }.count
+
+        operationLog.append("Start: \(mode.label) \(sources.count) item(s) \(sourcePane.currentURL.path) -> \(destination.path)")
         Task {
             await DebugEventLogger.shared.log(
-                category: "copy",
+                category: mode.rawValue,
                 action: "start",
                 payload: [
                     "count": String(sources.count),
-                    "destination": destination.path
+                    "sourcePane": activePane.rawValue,
+                    "destination": destination.path,
+                    "policy": selectedConflictPolicy.rawValue,
+                    "conflicts": String(conflicts)
                 ]
             )
         }
 
+        if selectedConflictPolicy == .ask && conflicts > 0 {
+            pendingTransfer = PendingTransfer(mode: mode, sources: sources, destination: destination, conflicts: conflicts)
+            showConflictResolver = true
+            return
+        }
+
+        runTransfer(mode: mode, sources: sources, destination: destination, policy: selectedConflictPolicy)
+    }
+
+    private func runTransfer(mode: TransferMode, sources: [URL], destination: URL, policy: ConflictPolicy) {
+        showConflictResolver = false
+        pendingTransfer = nil
+
         copyTask = Task {
             do {
-                let stream = await fileSystem.copyItems(sources, to: destination)
+                let stream: AsyncThrowingStream<CopyProgress, Error>
+                if mode == .copy {
+                    stream = await fileSystem.copyItems(sources, to: destination, policy: policy)
+                } else {
+                    stream = await fileSystem.moveItems(sources, to: destination, policy: policy)
+                }
+
                 for try await update in stream {
                     progress = update
-                    operationLog.append("Copied: \(update.currentName) (\(update.completedItems)/\(update.totalItems))")
+                    operationLog.append("\(update.action.capitalized): \(update.currentName) (\(update.completedItems)/\(update.totalItems))")
                     await DebugEventLogger.shared.log(
-                        category: "copy",
+                        category: mode.rawValue,
                         action: "progress",
                         payload: [
                             "file": update.currentName,
                             "completed": String(update.completedItems),
-                            "total": String(update.totalItems)
+                            "total": String(update.totalItems),
+                            "action": update.action
                         ]
                     )
                 }
+                await leftPane.load()
                 await rightPane.load()
-                operationLog.append("Completed: copy finished")
-                await DebugEventLogger.shared.log(category: "copy", action: "completed")
+                operationLog.append("Completed: \(mode.label.lowercased()) finished")
+                await DebugEventLogger.shared.log(category: mode.rawValue, action: "completed")
             } catch is CancellationError {
-                operationError = "Copy cancelled"
+                operationError = "\(mode.label) cancelled"
                 operationLog.append("Cancelled: by user")
-                await DebugEventLogger.shared.log(category: "copy", action: "cancelled")
+                await DebugEventLogger.shared.log(category: mode.rawValue, action: "cancelled")
             } catch {
                 operationError = error.localizedDescription
                 operationLog.append("Error: \(error.localizedDescription)")
                 await DebugEventLogger.shared.log(
-                    category: "copy",
+                    category: mode.rawValue,
                     action: "error",
                     payload: ["message": error.localizedDescription]
                 )
             }
+            progress = nil
             copyTask = nil
         }
     }
@@ -175,7 +258,9 @@ struct ContentView: View {
                     "rightPath": self.rightPane.currentURL.path,
                     "leftSelected": String(self.leftPane.selectedIDs.count),
                     "rightSelected": String(self.rightPane.selectedIDs.count),
+                    "activePane": self.activePane.rawValue,
                     "copyRunning": self.copyTask == nil ? "false" : "true",
+                    "conflictPolicy": self.selectedConflictPolicy.rawValue,
                     "logPath": logPath
                 ]
             },
@@ -187,18 +272,53 @@ struct ContentView: View {
                     }
                     let url = URL(fileURLWithPath: path)
                     if pane.lowercased() == "left" {
+                        self.activePane = .left
                         Task { await self.leftPane.navigate(to: url) }
                         return "ok: left pane navigating"
                     }
                     if pane.lowercased() == "right" {
+                        self.activePane = .right
                         Task { await self.rightPane.navigate(to: url) }
                         return "ok: right pane navigating"
                     }
                     return "unknown pane: \(pane)"
 
                 case "copy":
-                    self.startCopyLeftToRight()
+                    self.startTransfer(mode: .copy)
                     return "ok: copy started"
+
+                case "move":
+                    self.startTransfer(mode: .move)
+                    return "ok: move started"
+
+                case "cancelCopy":
+                    self.copyTask?.cancel()
+                    return "ok: cancel requested"
+
+                case "setConflictPolicy":
+                    guard let value = request.path?.lowercased(),
+                          let policy = ConflictPolicy(rawValue: value) else {
+                        return "setConflictPolicy expects one of: ask|overwrite|skip|rename"
+                    }
+                    self.selectedConflictPolicy = policy
+                    return "ok: conflict policy set to \(policy.rawValue)"
+
+                case "selectByName":
+                    guard let pane = request.pane, let names = request.path else {
+                        return "selectByName requires pane and comma-separated names in path"
+                    }
+                    let selectedNames = Set(names.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                    if pane.lowercased() == "left" {
+                        self.activePane = .left
+                        self.leftPane.selectedIDs = Set(self.leftPane.entries.filter { selectedNames.contains($0.name) }.map(\.id))
+                        return "ok: selected \(self.leftPane.selectedIDs.count) item(s) in left pane"
+                    }
+                    if pane.lowercased() == "right" {
+                        self.activePane = .right
+                        self.rightPane.selectedIDs = Set(self.rightPane.entries.filter { selectedNames.contains($0.name) }.map(\.id))
+                        return "ok: selected \(self.rightPane.selectedIDs.count) item(s) in right pane"
+                    }
+                    return "unknown pane: \(pane)"
 
                 default:
                     return "unknown command: \(request.command)"
@@ -210,4 +330,28 @@ struct ContentView: View {
         let logPath = await DebugEventLogger.shared.logPath()
         debugBridgeStatus = "Debug Bridge: localhost:8787 | log: \(logPath)"
     }
+
+    private var activeSelectedPane: PaneViewModel {
+        activePane == .left ? leftPane : rightPane
+    }
+
+    private var inactiveSelectedPane: PaneViewModel {
+        activePane == .left ? rightPane : leftPane
+    }
+
+    private func directionalPanes() -> (PaneViewModel, PaneViewModel) {
+        (activeSelectedPane, inactiveSelectedPane)
+    }
+
+    private func toggleActivePane() {
+        activePane = activePane == .left ? .right : .left
+    }
+}
+
+private struct PendingTransfer: Identifiable {
+    let id = UUID()
+    let mode: TransferMode
+    let sources: [URL]
+    let destination: URL
+    let conflicts: Int
 }
