@@ -6,6 +6,22 @@
 - Test: `swift test`
 - Run app: `swift run DOpus`
 
+## Interaction Shortcuts
+
+- `Tab`: switch active pane.
+- `Space`: Quick Look selected item in active pane.
+
+## Context Menu
+
+Right-click on a row for native file actions:
+
+- Open / Open Folder
+- Open in Finder
+- Rename
+- Move to Trash
+- Copy Path
+- Quick Look (files)
+
 ## Debug Bridge
 
 Endpoint:

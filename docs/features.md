@@ -13,12 +13,16 @@
 - Quick filter by name/kind.
 - Sort controls and direction toggle.
 - Per-pane folder/file/bytes summary and selected-size summary.
+- Double-click folder open respects the macOS system double-click interval.
+- Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.
+- File rows include Quick Look action.
 
 ## Active Pane Model
 
 - One pane is marked Active with visual emphasis.
 - Tab toggles active pane.
 - Transfer operations execute from Active pane to the other pane.
+- Space key on active pane opens Quick Look for the selected item.
 
 ## Transfer Engine
 

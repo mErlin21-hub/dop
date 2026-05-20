@@ -8,7 +8,10 @@ final class PaneViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    private var previousSelectionSnapshot: Set<String> = []
+
     private let fileSystem: FileSystemActor
+    private let fileManager = FileManager.default
     private var history: [URL]
     private var historyIndex: Int
 
@@ -149,5 +152,107 @@ final class PaneViewModel: ObservableObject {
         entries
             .filter { selectedIDs.contains($0.id) }
             .map(\.url)
+    }
+
+    var selectedEntry: FileEntry? {
+        guard let id = selectedIDs.first else { return nil }
+        return entries.first(where: { $0.id == id })
+    }
+
+    func quickLookSelected() {
+        guard let entry = selectedEntry else { return }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+        process.arguments = ["-p", entry.url.path]
+        process.standardOutput = nil
+        process.standardError = nil
+
+        do {
+            try process.run()
+            Task {
+                await DebugEventLogger.shared.log(
+                    category: "pane",
+                    action: "quicklook",
+                    payload: ["path": entry.url.path]
+                )
+            }
+        } catch {
+            errorMessage = "Quick Look failed: \(error.localizedDescription)"
+        }
+    }
+
+    func moveToTrash(_ entry: FileEntry) async {
+        do {
+            _ = try fileManager.trashItem(at: entry.url, resultingItemURL: nil)
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "trash",
+                payload: ["path": entry.url.path]
+            )
+            await load()
+        } catch {
+            errorMessage = "Move to Trash failed: \(error.localizedDescription)"
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "trash-failed",
+                payload: [
+                    "path": entry.url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+        }
+    }
+
+    func rename(_ entry: FileEntry, to newName: String) async {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != entry.name else { return }
+
+        let destination = entry.url.deletingLastPathComponent().appendingPathComponent(trimmed)
+        do {
+            try fileManager.moveItem(at: entry.url, to: destination)
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "rename",
+                payload: [
+                    "from": entry.url.path,
+                    "to": destination.path
+                ]
+            )
+            await load()
+        } catch {
+            errorMessage = "Rename failed: \(error.localizedDescription)"
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "rename-failed",
+                payload: [
+                    "from": entry.url.path,
+                    "to": destination.path,
+                    "error": error.localizedDescription
+                ]
+            )
+        }
+    }
+
+    func logSelectionIfChanged(label: String) {
+        guard selectedIDs != previousSelectionSnapshot else { return }
+        previousSelectionSnapshot = selectedIDs
+
+        let selectedNames = entries
+            .filter { selectedIDs.contains($0.id) }
+            .map(\.name)
+            .joined(separator: ",")
+
+        Task {
+            await DebugEventLogger.shared.log(
+                category: "pane-selection",
+                action: "changed",
+                payload: [
+                    "pane": label,
+                    "count": String(selectedIDs.count),
+                    "names": selectedNames
+                ]
+            )
+        }
     }
 }

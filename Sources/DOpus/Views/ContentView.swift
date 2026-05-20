@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct ContentView: View {
     private enum PaneSide: String {
@@ -21,6 +22,7 @@ struct ContentView: View {
     @State private var showConflictResolver = false
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
+    @State private var keyMonitor: Any?
 
     init() {
         let fs = FileSystemActor()
@@ -133,11 +135,18 @@ struct ContentView: View {
             await configureDebugBridge()
         }
         .onDisappear {
+            removeKeyMonitor()
             systemStats.stop()
             Task { await DebugBridgeServer.shared.stop() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .dopusToggleActivePane)) { _ in
-            toggleActivePane()
+        .onAppear {
+            installKeyMonitorIfNeeded()
+        }
+        .onChange(of: leftPane.selectedIDs) { _, _ in
+            leftPane.logSelectionIfChanged(label: "left")
+        }
+        .onChange(of: rightPane.selectedIDs) { _, _ in
+            rightPane.logSelectionIfChanged(label: "right")
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
@@ -345,6 +354,43 @@ struct ContentView: View {
 
     private func toggleActivePane() {
         activePane = activePane == .left ? .right : .left
+    }
+
+    private func installKeyMonitorIfNeeded() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if isTextInputFocused() {
+                return event
+            }
+
+            // Tab without modifiers toggles active pane; keep Shift+Tab for system focus navigation.
+            if event.keyCode == 48,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                toggleActivePane()
+                return nil
+            }
+
+            // Space opens Quick Look for the selected item in active pane.
+            if event.keyCode == 49,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                activeSelectedPane.quickLookSelected()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        guard let keyMonitor else { return }
+        NSEvent.removeMonitor(keyMonitor)
+        self.keyMonitor = nil
+    }
+
+    private func isTextInputFocused() -> Bool {
+        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        if responder is NSTextView { return true }
+        if responder is NSTextField { return true }
+        return false
     }
 }
 

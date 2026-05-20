@@ -17,6 +17,9 @@ struct FileListPaneView: View {
     @State private var quickFilter: String = ""
     @State private var sortColumn: SortColumn = .name
     @State private var sortAscending: Bool = true
+    @State private var lastSelectedID: String?
+    @State private var lastClickID: String?
+    @State private var lastClickTimestamp: TimeInterval = 0
 
     private var displayedEntries: [FileEntry] {
         let filtered: [FileEntry]
@@ -85,6 +88,15 @@ struct FileListPaneView: View {
                 .help("Up")
 
                 Button {
+                    guard let selectedDirectoryEntry else { return }
+                    Task { await viewModel.openEntryIfDirectory(selectedDirectoryEntry) }
+                } label: {
+                    Image(systemName: "arrow.turn.down.right")
+                }
+                .help("Open Selected Folder")
+                .disabled(selectedDirectoryEntry == nil)
+
+                Button {
                     if let picked = pickFolder() {
                         Task { await viewModel.navigate(to: picked) }
                     }
@@ -142,15 +154,56 @@ struct FileListPaneView: View {
 
             Table(displayedEntries, selection: $viewModel.selectedIDs) {
                 TableColumn("Name") { entry in
-                    HStack(spacing: 6) {
+                    let row = HStack(spacing: 6) {
                         Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
                             .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
                         Text(entry.name)
                             .lineLimit(1)
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        Task { await viewModel.openEntryIfDirectory(entry) }
+                    .contextMenu {
+                        if entry.isDirectory {
+                            Button("Open Folder") {
+                                open(entry)
+                            }
+                        } else {
+                            Button("Open") {
+                                open(entry)
+                            }
+
+                            Button("Quick Look") {
+                                quickLook(entry)
+                            }
+                        }
+
+                        Button("Open in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+                        }
+
+                        Divider()
+
+                        Button("Rename…") {
+                            promptRename(entry)
+                        }
+
+                        Button("Move to Trash") {
+                            Task { await viewModel.moveToTrash(entry) }
+                        }
+
+                        Divider()
+
+                        Button("Copy Path") {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            pasteboard.setString(entry.url.path, forType: .string)
+                        }
+                    }
+
+                    if entry.isDirectory {
+                        row.simultaneousGesture(TapGesture(count: 1).onEnded {
+                            handleDirectoryClick(entry)
+                        })
+                    } else {
+                        row
                     }
                 }
                 .width(min: 180, ideal: 320)
@@ -174,8 +227,13 @@ struct FileListPaneView: View {
                 .width(min: 130, ideal: 170)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onTapGesture {
+            .onChange(of: viewModel.selectedIDs) { _, newValue in
+                guard let selectedID = newValue.first else {
+                    lastSelectedID = nil
+                    return
+                }
                 onActivate()
+                lastSelectedID = selectedID
             }
 
             HStack {
@@ -183,10 +241,20 @@ struct FileListPaneView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .onTapGesture {
+                        onActivate()
+                    }
                 Spacer()
                 Text("\(displayedEntries.count)/\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            if !selectedNamesSummary.isEmpty {
+                Text("Selected: \(selectedNamesSummary)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -197,10 +265,6 @@ struct FileListPaneView: View {
                 .stroke(isActive ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isActive ? 2 : 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onActivate()
-        }
     }
 
     private func pickFolder() -> URL? {
@@ -211,5 +275,84 @@ struct FileListPaneView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Open"
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private var selectedDirectoryEntry: FileEntry? {
+        guard let id = viewModel.selectedIDs.first,
+              let entry = displayedEntries.first(where: { $0.id == id }),
+              entry.isDirectory else {
+            return nil
+        }
+        return entry
+    }
+
+    private var selectedNamesSummary: String {
+        let names = displayedEntries
+            .filter { viewModel.selectedIDs.contains($0.id) }
+            .map(\.name)
+
+        guard !names.isEmpty else { return "" }
+        if names.count <= 3 {
+            return names.joined(separator: ", ")
+        }
+        return names.prefix(3).joined(separator: ", ") + " +\(names.count - 3) more"
+    }
+
+    private func handleDirectoryClick(_ entry: FileEntry) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let clickInterval = now - lastClickTimestamp
+        let isDoubleClick = lastClickID == entry.id && clickInterval <= NSEvent.doubleClickInterval
+
+        lastClickID = entry.id
+        lastClickTimestamp = now
+
+        guard isDoubleClick else { return }
+
+        Task {
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "double-click-open",
+                payload: [
+                    "path": entry.url.path,
+                    "name": entry.name,
+                    "interval": String(format: "%.3f", clickInterval)
+                ]
+            )
+            await viewModel.openEntryIfDirectory(entry)
+        }
+    }
+
+    private func open(_ entry: FileEntry) {
+        if entry.isDirectory {
+            Task { await viewModel.openEntryIfDirectory(entry) }
+            return
+        }
+        NSWorkspace.shared.open(entry.url)
+    }
+
+    private func quickLook(_ entry: FileEntry) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+        process.arguments = ["-p", entry.url.path]
+        process.standardOutput = nil
+        process.standardError = nil
+        try? process.run()
+    }
+
+    private func promptRename(_ entry: FileEntry) {
+        let alert = NSAlert()
+        alert.messageText = "Rename \(entry.name)"
+        alert.informativeText = "Enter a new name:"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+
+        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        textField.stringValue = entry.name
+        alert.accessoryView = textField
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            Task { await viewModel.rename(entry, to: textField.stringValue) }
+        }
     }
 }
