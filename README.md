@@ -19,10 +19,22 @@ Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
 ## Commit Policy
 
 Documentation updates are required when source files change.
+Commit messages also require a docs footer.
 
 - Local pre-commit hook enforces source-to-doc updates.
+- Local commit-msg hook enforces docs footer format.
 - CI also enforces the same rule on pull requests.
 
 Hook setup:
 
 - Run: `./scripts/install-git-hooks.sh`
+
+Required commit footer:
+
+- `Docs-Update: yes|no`
+- `Docs-Path: <path>` when `Docs-Update: yes`
+
+Template:
+
+- Commit message template: `.gitmessage`
+- Feature docs checklist: `docs/templates/feature-doc-checklist.md`

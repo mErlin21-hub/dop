@@ -43,3 +43,13 @@ Install local hooks:
 Pre-commit behavior:
 
 - If staged source files changed under Sources/, commit must include docs updates in docs/ or README.md.
+
+Commit message behavior:
+
+- Commit messages must include `Docs-Update: yes|no`.
+- If `Docs-Update: yes`, include `Docs-Path: ...` footer line(s).
+- Commit template `.gitmessage` is configured automatically by `install-git-hooks.sh`.
+
+Checklist template:
+
+- `docs/templates/feature-doc-checklist.md`
