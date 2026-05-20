@@ -21,8 +21,11 @@ struct ContentView: View {
         VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 FileListPaneView(title: "Left Pane", viewModel: leftPane)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 FileListPaneView(title: "Right Pane", viewModel: rightPane)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 12) {
                 Button("Copy Selected Left → Right") {
@@ -60,7 +63,8 @@ struct ContentView: View {
             await leftPane.load()
             await rightPane.load()
         }
-        .frame(minWidth: 980, minHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 4)
     }
 
     private func startCopyLeftToRight() {

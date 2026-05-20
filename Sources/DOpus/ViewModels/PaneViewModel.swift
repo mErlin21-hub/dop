@@ -32,6 +32,12 @@ final class PaneViewModel: ObservableObject {
         historyIndex < history.count - 1
     }
 
+    var selectedByteCount: Int64 {
+        entries
+            .filter { selectedIDs.contains($0.id) && !$0.isDirectory }
+            .reduce(0) { $0 + $1.size }
+    }
+
     func load() async {
         isLoading = true
         errorMessage = nil

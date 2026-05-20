@@ -58,34 +58,53 @@ struct FileListPaneView: View {
                     .foregroundStyle(.red)
             }
 
-            List(viewModel.entries, selection: $viewModel.selectedIDs) { entry in
-                HStack {
-                    Image(systemName: entry.isDirectory ? "folder" : "doc")
-                        .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
-                    Text(entry.name)
-                    Spacer()
-                    if !entry.isDirectory {
-                        Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
-                            .foregroundStyle(.secondary)
+            Table(viewModel.entries, selection: $viewModel.selectedIDs) {
+                TableColumn("Name") { entry in
+                    HStack(spacing: 6) {
+                        Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
+                            .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
+                        Text(entry.name)
+                            .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        Task { await viewModel.openEntryIfDirectory(entry) }
                     }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    Task { await viewModel.openEntryIfDirectory(entry) }
+                .width(min: 180, ideal: 320)
+
+                TableColumn("Kind") { entry in
+                    Text(entry.kindText)
+                        .foregroundStyle(.secondary)
                 }
+                .width(min: 100, ideal: 140)
+
+                TableColumn("Size") { entry in
+                    Text(entry.sizeText)
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: 90, ideal: 120)
+
+                TableColumn("Modified") { entry in
+                    Text(entry.modifiedText)
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: 130, ideal: 170)
             }
-            .frame(minHeight: 360)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack {
-                Text("\(viewModel.entries.count) items")
+                Text(viewModel.currentURL.path)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
-                Text("\(viewModel.selectedIDs.count) selected")
+                Text("\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func pickFolder() -> URL? {
