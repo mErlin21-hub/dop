@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var progress: CopyProgress?
     @State private var copyTask: Task<Void, Never>?
     @State private var operationError: String?
+    @State private var operationLog: [String] = []
     @StateObject private var systemStats = SystemStatsViewModel()
 
     init() {
@@ -63,6 +64,25 @@ struct ContentView: View {
                 }
             }
 
+            if !operationLog.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Operation Log")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(operationLog.suffix(8), id: \.self) { line in
+                                Text(line)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 96)
+                }
+            }
+
             if let operationError {
                 Text(operationError)
                     .font(.caption)
@@ -85,23 +105,29 @@ struct ContentView: View {
     private func startCopyLeftToRight() {
         operationError = nil
         progress = nil
+        operationLog.removeAll(keepingCapacity: true)
 
         let sources = leftPane.selectedURLs()
         guard !sources.isEmpty else { return }
 
         let destination = rightPane.currentURL
+        operationLog.append("Start: \(sources.count) item(s) -> \(destination.path)")
 
         copyTask = Task {
             do {
                 let stream = await fileSystem.copyItems(sources, to: destination)
                 for try await update in stream {
                     progress = update
+                    operationLog.append("Copied: \(update.currentName) (\(update.completedItems)/\(update.totalItems))")
                 }
                 await rightPane.load()
+                operationLog.append("Completed: copy finished")
             } catch is CancellationError {
                 operationError = "Copy cancelled"
+                operationLog.append("Cancelled: by user")
             } catch {
                 operationError = error.localizedDescription
+                operationLog.append("Error: \(error.localizedDescription)")
             }
             copyTask = nil
         }
