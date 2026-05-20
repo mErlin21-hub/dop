@@ -1,0 +1,68 @@
+import Foundation
+
+actor DebugEventLogger {
+    static let shared = DebugEventLogger()
+
+    private let logURL: URL
+
+    init() {
+        self.logURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dopus-debug-events.jsonl")
+    }
+
+    func log(category: String, action: String, payload: [String: String] = [:]) async {
+        var event: [String: Any] = [
+            "ts": ISO8601DateFormatter().string(from: Date()),
+            "category": category,
+            "action": action
+        ]
+
+        if !payload.isEmpty {
+            event["payload"] = payload
+        }
+
+        guard let data = try? JSONSerialization.data(withJSONObject: event, options: []) else {
+            return
+        }
+
+        appendLine(data)
+    }
+
+    func recentEvents(maxLines: Int) async -> [String] {
+        guard maxLines > 0,
+              let data = try? Data(contentsOf: logURL),
+              let text = String(data: data, encoding: .utf8) else {
+            return []
+        }
+
+        return text
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .suffix(maxLines)
+            .map(String.init)
+    }
+
+    func logPath() -> String {
+        logURL.path
+    }
+
+    private func appendLine(_ data: Data) {
+        let newline = Data([0x0A])
+
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            guard let handle = try? FileHandle(forWritingTo: logURL) else { return }
+            defer { try? handle.close() }
+            do {
+                try handle.seekToEnd()
+                try handle.write(contentsOf: data)
+                try handle.write(contentsOf: newline)
+            } catch {
+                return
+            }
+        } else {
+            var buffer = Data()
+            buffer.append(data)
+            buffer.append(newline)
+            try? buffer.write(to: logURL, options: .atomic)
+        }
+    }
+}

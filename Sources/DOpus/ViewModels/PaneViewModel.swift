@@ -55,13 +55,35 @@ final class PaneViewModel: ObservableObject {
         errorMessage = nil
         defer { isLoading = false }
 
+        await DebugEventLogger.shared.log(
+            category: "pane",
+            action: "load-start",
+            payload: ["path": currentURL.path]
+        )
+
         do {
             entries = try await fileSystem.listDirectory(currentURL)
             selectedIDs = []
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "load-success",
+                payload: [
+                    "path": currentURL.path,
+                    "items": String(entries.count)
+                ]
+            )
         } catch {
             errorMessage = error.localizedDescription
             entries = []
             selectedIDs = []
+            await DebugEventLogger.shared.log(
+                category: "pane",
+                action: "load-failure",
+                payload: [
+                    "path": currentURL.path,
+                    "error": error.localizedDescription
+                ]
+            )
         }
     }
 
@@ -72,6 +94,15 @@ final class PaneViewModel: ObservableObject {
     func navigate(to url: URL, addToHistory: Bool = true) async {
         let normalized = url.standardizedFileURL
         pathText = normalized.path
+
+        await DebugEventLogger.shared.log(
+            category: "pane",
+            action: "navigate",
+            payload: [
+                "path": normalized.path,
+                "history": addToHistory ? "append" : "no"
+            ]
+        )
 
         if addToHistory {
             if historyIndex < history.count - 1 {
@@ -90,6 +121,7 @@ final class PaneViewModel: ObservableObject {
         guard canGoBack else { return }
         historyIndex -= 1
         pathText = history[historyIndex].path
+        await DebugEventLogger.shared.log(category: "pane", action: "back", payload: ["path": pathText])
         await load()
     }
 
@@ -97,12 +129,14 @@ final class PaneViewModel: ObservableObject {
         guard canGoForward else { return }
         historyIndex += 1
         pathText = history[historyIndex].path
+        await DebugEventLogger.shared.log(category: "pane", action: "forward", payload: ["path": pathText])
         await load()
     }
 
     func goUp() async {
         let parent = currentURL.deletingLastPathComponent()
         guard parent.path != currentURL.path else { return }
+        await DebugEventLogger.shared.log(category: "pane", action: "up", payload: ["from": currentURL.path, "to": parent.path])
         await navigate(to: parent)
     }
 

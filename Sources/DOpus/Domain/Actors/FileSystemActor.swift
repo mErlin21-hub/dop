@@ -61,6 +61,15 @@ actor FileSystemActor {
         AsyncThrowingStream { continuation in
             Task {
                 do {
+                    await DebugEventLogger.shared.log(
+                        category: "filesystem",
+                        action: "copy-request",
+                        payload: [
+                            "count": String(sources.count),
+                            "destination": destination.path
+                        ]
+                    )
+
                     var isDirectory: ObjCBool = false
                     guard fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue else {
                         throw FileCopyError.destinationNotDirectory(destination)
