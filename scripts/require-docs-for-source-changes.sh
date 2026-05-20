@@ -24,11 +24,8 @@ collect_changed_files() {
 
 CHANGED_FILES="$(collect_changed_files)"
 
-SOURCE_CHANGED=$(printf "%s\n" "$CHANGED_FILES" | grep -E '^Sources/.+\.swift$' || true)
-SOURCE_CHANGED=$(printf "%s\n" "$SOURCE_CHANGED" | wc -l | tr -d ' ')
-
-DOCS_CHANGED=$(printf "%s\n" "$CHANGED_FILES" | grep -E '^(docs/.+\.md|README\.md)$' || true)
-DOCS_CHANGED=$(printf "%s\n" "$DOCS_CHANGED" | wc -l | tr -d ' ')
+SOURCE_CHANGED=$(printf "%s\n" "$CHANGED_FILES" | grep -Ec '^Sources/.+\.swift$' || true)
+DOCS_CHANGED=$(printf "%s\n" "$CHANGED_FILES" | grep -Ec '^(docs/.+\.md|README\.md)$' || true)
 
 if [[ "$SOURCE_CHANGED" -eq 0 ]]; then
   echo "docs-gate: no source changes detected"
