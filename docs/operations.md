@@ -24,6 +24,8 @@ Debug mode toggle:
 
 - `Tab`: switch active pane.
 - `Space`: Quick Look selected item in active pane.
+- `Return`: open selected folder in the active pane.
+- Double-click a folder: navigate into it.
 
 ## Context Menu
 

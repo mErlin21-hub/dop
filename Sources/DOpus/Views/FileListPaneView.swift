@@ -19,8 +19,6 @@ struct FileListPaneView: View {
     @State private var sortColumn: SortColumn = .name
     @State private var sortAscending: Bool = true
     @State private var lastSelectedID: String?
-    @State private var lastClickID: String?
-    @State private var lastClickTimestamp: TimeInterval = 0
 
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
@@ -228,13 +226,7 @@ struct FileListPaneView: View {
                         }
                     }
 
-                    if entry.isDirectory {
-                        row.simultaneousGesture(TapGesture(count: 1).onEnded {
-                            handleDirectoryClick(entry)
-                        })
-                    } else {
-                        row
-                    }
+                    row
                 }
                 .width(min: 180, ideal: 320)
 
@@ -261,7 +253,18 @@ struct FileListPaneView: View {
             .onChange(of: viewModel.selectedIDs) { _, newValue in
                 guard let selectedID = newValue.first else {
                     lastSelectedID = nil
+                    Task {
+                        await DebugEventLogger.shared.log(category: "pane", action: "selection-cleared")
+                    }
                     return
+                }
+                let name = displayedEntries.first(where: { $0.id == selectedID })?.name ?? selectedID
+                Task {
+                    await DebugEventLogger.shared.log(
+                        category: "pane",
+                        action: "selection-changed",
+                        payload: ["name": name, "id": selectedID]
+                    )
                 }
                 onActivate()
                 lastSelectedID = selectedID
@@ -327,30 +330,6 @@ struct FileListPaneView: View {
             return names.joined(separator: ", ")
         }
         return names.prefix(3).joined(separator: ", ") + " +\(names.count - 3) more"
-    }
-
-    private func handleDirectoryClick(_ entry: FileEntry) {
-        let now = ProcessInfo.processInfo.systemUptime
-        let clickInterval = now - lastClickTimestamp
-        let isDoubleClick = lastClickID == entry.id && clickInterval <= NSEvent.doubleClickInterval
-
-        lastClickID = entry.id
-        lastClickTimestamp = now
-
-        guard isDoubleClick else { return }
-
-        Task {
-            await DebugEventLogger.shared.log(
-                category: "pane",
-                action: "double-click-open",
-                payload: [
-                    "path": entry.url.path,
-                    "name": entry.name,
-                    "interval": String(format: "%.3f", clickInterval)
-                ]
-            )
-            await viewModel.openEntryIfDirectory(entry)
-        }
     }
 
     private func open(_ entry: FileEntry) {

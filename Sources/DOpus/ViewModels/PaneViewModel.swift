@@ -159,6 +159,11 @@ final class PaneViewModel: ObservableObject {
         return entries.first(where: { $0.id == id })
     }
 
+    func openSelectedIfDirectory() {
+        guard let entry = selectedEntry, entry.isDirectory else { return }
+        Task { await openEntryIfDirectory(entry) }
+    }
+
     func quickLookSelected() {
         guard let entry = selectedEntry else { return }
 

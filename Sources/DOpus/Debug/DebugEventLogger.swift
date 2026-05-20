@@ -53,12 +53,10 @@ actor DebugEventLogger {
     }
 
     private func appendLine(_ data: Data) {
-        let url = logURL
-        Task.detached {
         let newline = Data([0x0A])
 
-        if FileManager.default.fileExists(atPath: url.path) {
-            guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            guard let handle = try? FileHandle(forWritingTo: logURL) else { return }
             defer { try? handle.close() }
             do {
                 try handle.seekToEnd()
@@ -71,8 +69,7 @@ actor DebugEventLogger {
             var buffer = Data()
             buffer.append(data)
             buffer.append(newline)
-            try? buffer.write(to: url, options: .atomic)
+            try? buffer.write(to: logURL, options: .atomic)
         }
-        } // Task.detached
     }
 }

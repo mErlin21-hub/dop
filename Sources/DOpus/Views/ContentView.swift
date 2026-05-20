@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
     @State private var keyMonitor: Any?
+    @State private var mouseMonitor: Any?
 
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
@@ -447,6 +448,17 @@ struct ContentView: View {
     }
 
     private func installKeyMonitorIfNeeded() {
+        if mouseMonitor == nil {
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                // Double-click opens selected folder. Return `event` so Table can still update
+                // its own selection; defer our action so Table processes the click first.
+                if event.clickCount == 2 {
+                    let pane = activeSelectedPane
+                    DispatchQueue.main.async { pane.openSelectedIfDirectory() }
+                }
+                return event
+            }
+        }
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if isTextInputFocused() {
@@ -466,11 +478,22 @@ struct ContentView: View {
                 activeSelectedPane.quickLookSelected()
                 return nil
             }
+
+            // Return/Enter opens the selected folder in the active pane.
+            if event.keyCode == 36,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                activeSelectedPane.openSelectedIfDirectory()
+                return nil
+            }
             return event
         }
     }
 
     private func removeKeyMonitor() {
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
         guard let keyMonitor else { return }
         NSEvent.removeMonitor(keyMonitor)
         self.keyMonitor = nil
