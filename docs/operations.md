@@ -73,6 +73,14 @@ Pull request gates include:
 - source change requires test change
 - source change requires docs change
 
+## Code Architecture Notes
+
+- File mutations (rename, duplicate, moveToTrash, compress) route through `FileSystemActor` to keep all filesystem I/O off the main thread.
+- Conflict detection uses `FileSystemActor.conflicts()` in both manual and drag-and-drop transfer paths.
+- `PaneViewModel.compress()` is non-blocking: uses `terminationHandler` on the ditto process instead of `waitUntilExit()`.
+- Settings conflict policy changes sync live to the transfer UI via `onChange(of: defaultConflictPolicy)`.
+- `DebugEventLogger` reuses a single `ISO8601DateFormatter` instance per actor; log file I/O is dispatched to a detached task.
+
 ## Local Commit Gate
 
 Install local hooks:

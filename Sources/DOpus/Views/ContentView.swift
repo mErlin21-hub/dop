@@ -3,23 +3,6 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    private final class DropURLCollector: @unchecked Sendable {
-        private let lock = NSLock()
-        private var urls: [URL] = []
-
-        func append(_ url: URL) {
-            lock.lock()
-            urls.append(url)
-            lock.unlock()
-        }
-
-        func snapshot() -> [URL] {
-            lock.lock()
-            defer { lock.unlock() }
-            return urls
-        }
-    }
-
     private enum PaneSide: String {
         case left
         case right
@@ -177,6 +160,11 @@ struct ContentView: View {
         .onAppear {
             installKeyMonitorIfNeeded()
         }
+        .onChange(of: defaultConflictPolicy) { _, newValue in
+            if let policy = ConflictPolicy(rawValue: newValue) {
+                selectedConflictPolicy = policy
+            }
+        }
         .onChange(of: leftPane.selectedIDs) { _, _ in
             leftPane.logSelectionIfChanged(label: "left")
         }
@@ -205,6 +193,11 @@ struct ContentView: View {
     }
 
     private func startTransfer(mode: TransferMode) {
+        Task { await executeTransfer(mode: mode) }
+    }
+
+    @MainActor
+    private func executeTransfer(mode: TransferMode) async {
         operationError = nil
         progress = nil
         operationLog.removeAll(keepingCapacity: true)
@@ -214,25 +207,21 @@ struct ContentView: View {
         guard !sources.isEmpty else { return }
 
         let destination = destinationPane.currentURL
-        let conflicts = sources.filter { source in
-            let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
-            return FileManager.default.fileExists(atPath: destinationURL.path)
-        }.count
+        let conflictURLs = await fileSystem.conflicts(sources, in: destination)
+        let conflicts = conflictURLs.count
 
         operationLog.append("Start: \(mode.label) \(sources.count) item(s) \(sourcePane.currentURL.path) -> \(destination.path)")
-        Task {
-            await DebugEventLogger.shared.log(
-                category: mode.rawValue,
-                action: "start",
-                payload: [
-                    "count": String(sources.count),
-                    "sourcePane": activePane.rawValue,
-                    "destination": destination.path,
-                    "policy": selectedConflictPolicy.rawValue,
-                    "conflicts": String(conflicts)
-                ]
-            )
-        }
+        await DebugEventLogger.shared.log(
+            category: mode.rawValue,
+            action: "start",
+            payload: [
+                "count": String(sources.count),
+                "sourcePane": activePane.rawValue,
+                "destination": destination.path,
+                "policy": selectedConflictPolicy.rawValue,
+                "conflicts": String(conflicts)
+            ]
+        )
 
         if selectedConflictPolicy == .ask && conflicts > 0 {
             pendingTransfer = PendingTransfer(mode: mode, sources: sources, destination: destination, conflicts: conflicts)
@@ -399,25 +388,28 @@ struct ContentView: View {
 
         activePane = destinationPane
 
-        let group = DispatchGroup()
-        let collector = DropURLCollector()
-
-        for provider in fileProviders {
-            group.enter()
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
-                defer { group.leave() }
-                guard let data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
-                collector.append(url)
+        Task {
+            var urls: [URL] = []
+            for provider in fileProviders {
+                if let url = await loadFileURL(from: provider) {
+                    urls.append(url)
+                }
             }
-        }
-
-        group.notify(queue: .main) {
-            Task {
-                await runDropTransfer(urls: collector.snapshot(), destinationPane: destinationPane)
-            }
+            await runDropTransfer(urls: urls, destinationPane: destinationPane)
         }
         return true
+    }
+
+    private func loadFileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                guard let data, let url = URL(dataRepresentation: data, relativeTo: nil) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: url)
+            }
+        }
     }
 
     @MainActor
@@ -430,10 +422,8 @@ struct ContentView: View {
         operationLog.removeAll(keepingCapacity: true)
 
         let destination = destinationPane == .left ? leftPane.currentURL : rightPane.currentURL
-        let conflicts = uniqueURLs.filter { source in
-            let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
-            return FileManager.default.fileExists(atPath: destinationURL.path)
-        }.count
+        let conflictURLs = await fileSystem.conflicts(uniqueURLs, in: destination)
+        let conflicts = conflictURLs.count
 
         operationLog.append("Start: drop-copy \(uniqueURLs.count) item(s) -> \(destination.path)")
         await DebugEventLogger.shared.log(

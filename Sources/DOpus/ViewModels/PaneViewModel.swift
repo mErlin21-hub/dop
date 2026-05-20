@@ -184,7 +184,7 @@ final class PaneViewModel: ObservableObject {
 
     func moveToTrash(_ entry: FileEntry) async {
         do {
-            _ = try fileManager.trashItem(at: entry.url, resultingItemURL: nil)
+            try await fileSystem.moveToTrash(entry.url)
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "trash",
@@ -208,9 +208,8 @@ final class PaneViewModel: ObservableObject {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != entry.name else { return }
 
-        let destination = entry.url.deletingLastPathComponent().appendingPathComponent(trimmed)
         do {
-            try fileManager.moveItem(at: entry.url, to: destination)
+            let destination = try await fileSystem.rename(entry.url, to: trimmed)
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "rename",
@@ -227,7 +226,6 @@ final class PaneViewModel: ObservableObject {
                 action: "rename-failed",
                 payload: [
                     "from": entry.url.path,
-                    "to": destination.path,
                     "error": error.localizedDescription
                 ]
             )
@@ -235,9 +233,8 @@ final class PaneViewModel: ObservableObject {
     }
 
     func duplicate(_ entry: FileEntry) async {
-        let destination = uniqueSiblingURL(for: entry.url, suffix: " copy")
         do {
-            try fileManager.copyItem(at: entry.url, to: destination)
+            let destination = try await fileSystem.duplicate(entry.url)
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "duplicate",
@@ -254,7 +251,6 @@ final class PaneViewModel: ObservableObject {
                 action: "duplicate-failed",
                 payload: [
                     "from": entry.url.path,
-                    "to": destination.path,
                     "error": error.localizedDescription
                 ]
             )
@@ -277,11 +273,23 @@ final class PaneViewModel: ObservableObject {
         process.currentDirectoryURL = entry.url.deletingLastPathComponent()
 
         do {
-            try process.run()
-            process.waitUntilExit()
-
-            guard process.terminationStatus == 0 else {
-                throw NSError(domain: "DOpus", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: "ditto returned \(process.terminationStatus)"])
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                process.terminationHandler = { p in
+                    if p.terminationStatus == 0 {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(throwing: NSError(
+                            domain: "DOpus",
+                            code: Int(p.terminationStatus),
+                            userInfo: [NSLocalizedDescriptionKey: "ditto returned \(p.terminationStatus)"]
+                        ))
+                    }
+                }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
 
             await DebugEventLogger.shared.log(

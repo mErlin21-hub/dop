@@ -75,6 +75,36 @@ actor FileSystemActor {
         transferItems(sources, to: destination, mode: .move, policy: policy)
     }
 
+    func rename(_ url: URL, to newName: String) throws -> URL {
+        let destination = url.deletingLastPathComponent().appendingPathComponent(newName)
+        try fileManager.moveItem(at: url, to: destination)
+        return destination
+    }
+
+    func duplicate(_ url: URL) throws -> URL {
+        let ext = url.pathExtension
+        let baseName = ext.isEmpty
+            ? url.lastPathComponent
+            : String(url.lastPathComponent.dropLast(ext.count + 1))
+        let directory = url.deletingLastPathComponent()
+
+        var attempt = 0
+        var candidate: URL
+        repeat {
+            let suffix = attempt == 0 ? " copy" : " copy \(attempt)"
+            let fileName = ext.isEmpty ? baseName + suffix : baseName + suffix + "." + ext
+            candidate = directory.appendingPathComponent(fileName)
+            attempt += 1
+        } while fileManager.fileExists(atPath: candidate.path)
+
+        try fileManager.copyItem(at: url, to: candidate)
+        return candidate
+    }
+
+    func moveToTrash(_ url: URL) throws {
+        _ = try fileManager.trashItem(at: url, resultingItemURL: nil)
+    }
+
     private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
             Task {
