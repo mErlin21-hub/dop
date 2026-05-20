@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode / SwiftPM
+.build/
+DerivedData/
+*.swiftpm
+Packages/
+Package.resolved
+
+# Xcode user data
+*.xcworkspace/xcuserdata/
+*.xcuserdatad/
+*.xcuserstate
+
+# Logs and temp
+*.log
+*.tmp
+*.swp
+
+# Keep legacy source snapshot out of main branch
+diropus4-code/
