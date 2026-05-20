@@ -38,3 +38,10 @@ jobs:
 
       - name: Test
         run: swift test
+
+      - name: Debug bridge smoke
+        run: |
+          chmod +x scripts/run-app.sh scripts/smoke-debug-bridge.sh
+          ./scripts/run-app.sh --debug
+          ./scripts/smoke-debug-bridge.sh
+          pkill -f '.build/arm64-apple-macosx/debug/DOpus' || true

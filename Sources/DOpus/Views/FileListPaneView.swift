@@ -22,6 +22,9 @@ struct FileListPaneView: View {
     @State private var lastClickID: String?
     @State private var lastClickTimestamp: TimeInterval = 0
 
+    @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
+    @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+
     private var displayedEntries: [FileEntry] {
         let filtered: [FileEntry]
         if quickFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -154,6 +157,16 @@ struct FileListPaneView: View {
             }
 
             Table(displayedEntries, selection: $viewModel.selectedIDs) {
+                TableColumn("") { entry in
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(.tertiary)
+                        .help("Drag")
+                        .onDrag {
+                            NSItemProvider(object: entry.url as NSURL)
+                        }
+                }
+                .width(min: 20, ideal: 24, max: 28)
+
                 TableColumn("Name") { entry in
                     let row = HStack(spacing: 6) {
                         Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
@@ -203,7 +216,7 @@ struct FileListPaneView: View {
                         }
 
                         Button("Move to Trash") {
-                            Task { await viewModel.moveToTrash(entry) }
+                            moveToTrash(entry)
                         }
 
                         Divider()
@@ -219,13 +232,8 @@ struct FileListPaneView: View {
                         row.simultaneousGesture(TapGesture(count: 1).onEnded {
                             handleDirectoryClick(entry)
                         })
-                        .onDrag {
-                            NSItemProvider(object: entry.url as NSURL)
-                        }
                     } else {
-                        row.onDrag {
-                            NSItemProvider(object: entry.url as NSURL)
-                        }
+                        row
                     }
                 }
                 .width(min: 180, ideal: 320)
@@ -273,7 +281,7 @@ struct FileListPaneView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if !selectedNamesSummary.isEmpty {
+            if showSelectedSummary && !selectedNamesSummary.isEmpty {
                 Text("Selected: \(selectedNamesSummary)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -377,5 +385,20 @@ struct FileListPaneView: View {
         if alert.runModal() == .alertFirstButtonReturn {
             Task { await viewModel.rename(entry, to: textField.stringValue) }
         }
+    }
+
+    private func moveToTrash(_ entry: FileEntry) {
+        if confirmMoveToTrash {
+            let alert = NSAlert()
+            alert.messageText = "Move \(entry.name) to Trash?"
+            alert.informativeText = "You can restore it later from Trash."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Move to Trash")
+            alert.addButton(withTitle: "Cancel")
+
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+
+        Task { await viewModel.moveToTrash(entry) }
     }
 }

@@ -29,11 +29,13 @@ final class DebugBridgeServer {
     private var commandHandler: CommandHandler?
 
     func configure(stateProvider: @escaping StateProvider, commandHandler: @escaping CommandHandler) {
+        guard DebugRuntime.enabled else { return }
         self.stateProvider = stateProvider
         self.commandHandler = commandHandler
     }
 
     func start(port: UInt16 = 8787) async {
+        guard DebugRuntime.enabled else { return }
         guard listener == nil else { return }
 
         do {
@@ -71,6 +73,7 @@ final class DebugBridgeServer {
     }
 
     func stop() async {
+        guard DebugRuntime.enabled else { return }
         listener?.cancel()
         listener = nil
         await DebugEventLogger.shared.log(category: "debug-bridge", action: "stopped")
@@ -91,6 +94,10 @@ final class DebugBridgeServer {
     }
 
     private func processRequestData(_ data: Data?) async -> DebugBridgeResponse {
+        guard DebugRuntime.enabled else {
+            return DebugBridgeResponse(ok: false, message: "debug mode disabled", state: nil, events: nil)
+        }
+
         guard let data,
               let request = try? JSONDecoder().decode(DebugBridgeRequest.self, from: data) else {
             return DebugBridgeResponse(ok: false, message: "invalid request", state: nil, events: nil)

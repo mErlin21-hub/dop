@@ -11,6 +11,8 @@ actor DebugEventLogger {
     }
 
     func log(category: String, action: String, payload: [String: String] = [:]) async {
+        guard DebugRuntime.enabled else { return }
+
         var event: [String: Any] = [
             "ts": ISO8601DateFormatter().string(from: Date()),
             "category": category,
@@ -29,6 +31,8 @@ actor DebugEventLogger {
     }
 
     func recentEvents(maxLines: Int) async -> [String] {
+        guard DebugRuntime.enabled else { return [] }
+
         guard maxLines > 0,
               let data = try? Data(contentsOf: logURL),
               let text = String(data: data, encoding: .utf8) else {
@@ -42,7 +46,8 @@ actor DebugEventLogger {
     }
 
     func logPath() -> String {
-        logURL.path
+        guard DebugRuntime.enabled else { return "disabled" }
+        return logURL.path
     }
 
     private func appendLine(_ data: Data) {

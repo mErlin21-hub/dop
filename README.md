@@ -7,6 +7,9 @@ Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
 - Build: `swift build`
 - Test: `swift test`
 - Run app: `swift run DOpus`
+- Stable detached run (no debug overhead): `./scripts/run-app.sh`
+- Optional debug run (bridge/logging enabled): `./scripts/run-app.sh --debug`
+- Debug bridge smoke check (requires debug run): `./scripts/smoke-debug-bridge.sh`
 
 ## Documentation
 

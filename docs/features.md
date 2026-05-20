@@ -53,3 +53,11 @@
 - Same-path guard behavior.
 - Conflict policy behavior: overwrite, skip, rename.
 - Move semantics and progress mode/action.
+
+## Settings (macOS Sequoia Style)
+
+- Native Settings window (⌘,) with persistent, modern sidebar navigation.
+- Sidebar always visible on the left, with minimal icons and text for each section (General, Appearance, Transfers, Advanced).
+- Detail area updates based on selected section, using grouped forms and modern SwiftUI styling.
+- Matches the look and feel of macOS 15 Sequoia System Settings.
+- All settings are persistent and live-wired to the UI.

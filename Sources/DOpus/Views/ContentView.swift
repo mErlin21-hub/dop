@@ -35,12 +35,16 @@ struct ContentView: View {
     @State private var operationError: String?
     @State private var operationLog: [String] = []
     @StateObject private var systemStats = SystemStatsViewModel()
-    @State private var debugBridgeStatus = "Debug Bridge: starting"
+    @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
     @State private var selectedConflictPolicy: ConflictPolicy = .ask
     @State private var showConflictResolver = false
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
     @State private var keyMonitor: Any?
+
+    @AppStorage("settings.showOperationLog") private var showOperationLog = true
+    @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
+    @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
 
     init() {
         let fs = FileSystemActor()
@@ -104,17 +108,19 @@ struct ContentView: View {
                 Spacer()
             }
 
-            HStack(spacing: 12) {
-                Text(systemStats.cpuText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(systemStats.memoryText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(debugBridgeStatus)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            if showSystemStatusFooter {
+                HStack(spacing: 12) {
+                    Text(systemStats.cpuText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(systemStats.memoryText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(debugBridgeStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
             }
 
             if let progress {
@@ -126,7 +132,7 @@ struct ContentView: View {
                 }
             }
 
-            if !operationLog.isEmpty {
+            if showOperationLog && !operationLog.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Operation Log")
                         .font(.caption)
@@ -153,10 +159,15 @@ struct ContentView: View {
         }
         .padding(16)
         .task {
+            if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
+                selectedConflictPolicy = configured
+            }
             await leftPane.load()
             await rightPane.load()
             systemStats.start()
-            await configureDebugBridge()
+            if DebugRuntime.enabled {
+                await configureDebugBridge()
+            }
         }
         .onDisappear {
             removeKeyMonitor()

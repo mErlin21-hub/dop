@@ -6,6 +6,20 @@
 - Test: `swift test`
 - Run app: `swift run DOpus`
 
+Recommended stable run:
+
+- `./scripts/run-app.sh`
+
+Optional debug run (bridge + event log enabled):
+
+- `./scripts/run-app.sh --debug`
+- `./scripts/smoke-debug-bridge.sh`
+
+Debug mode toggle:
+
+- `DOPUS_DEBUG=1` enables debug bridge and JSONL event logging.
+- Default mode keeps debug disabled to reduce runtime overhead.
+
 ## Interaction Shortcuts
 
 - `Tab`: switch active pane.

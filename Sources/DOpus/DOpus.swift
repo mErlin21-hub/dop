@@ -17,5 +17,9 @@ struct DOpusApp: App {
         WindowGroup {
             ContentView()
         }
+
+        Settings {
+            SettingsView()
+        }
     }
 }
