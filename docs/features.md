@@ -264,3 +264,5 @@ Selection commands (no default binding — assign in Settings if desired):
 - Bar sits flush below the padded content area (no extra margin).
 
 > Button bar is positioned above the CPU/memory status row.
+
+- Button bar expanded to 4 rows; rows 2–4 are blank and configurable.

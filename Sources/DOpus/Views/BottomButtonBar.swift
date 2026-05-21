@@ -2,33 +2,48 @@ import SwiftUI
 import AppKit
 
 /// Total-Commander-style function-key button bar spanning the full window width.
-/// Slots 1–10 correspond to F1–F10; unassigned slots show only the Fn label.
+/// Four configurable rows of 10 slots each; row 1 has default TC-style assignments.
 struct BottomButtonBar: View {
     let onTrigger: (PaneCommand) -> Void
 
-    // Default slot assignments — mirrors classic dual-pane file manager convention.
-    static let defaultSlots: [(fKey: Int, label: String, command: PaneCommand?)] = [
-        (1,  "",        nil),
-        (2,  "Rename",  .rename),
-        (3,  "View",    .quickLook),
-        (4,  "Edit",    nil),
-        (5,  "Copy",    .copyToOther),
-        (6,  "Move",    .moveToOther),
-        (7,  "New Dir", .newFolder),
-        (8,  "Delete",  .moveToTrash),
-        (9,  "",        nil),
-        (10, "",        nil),
+    typealias Slot = (fKey: Int, label: String, command: PaneCommand?)
+
+    static let defaultRows: [[Slot]] = [
+        // Row 1 — TC defaults
+        [(1, "",        nil),
+         (2, "Rename",  .rename),
+         (3, "View",    .quickLook),
+         (4, "Edit",    nil),
+         (5, "Copy",    .copyToOther),
+         (6, "Move",    .moveToOther),
+         (7, "New Dir", .newFolder),
+         (8, "Delete",  .moveToTrash),
+         (9, "",        nil),
+         (10,"",        nil)],
+        // Row 2 — blank / configurable
+        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
+         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
+        // Row 3 — blank / configurable
+        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
+         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
+        // Row 4 — blank / configurable
+        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
+         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
     ]
 
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(Self.defaultSlots, id: \.fKey) { slot in
-                FnKeyButton(fKey: slot.fKey, label: slot.label, hasAction: slot.command != nil) {
-                    if let cmd = slot.command { onTrigger(cmd) }
+        VStack(spacing: 1) {
+            ForEach(Array(Self.defaultRows.enumerated()), id: \.offset) { rowIdx, row in
+                HStack(spacing: 1) {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, slot in
+                        FnKeyButton(fKey: slot.fKey, label: slot.label, hasAction: slot.command != nil) {
+                            if let cmd = slot.command { onTrigger(cmd) }
+                        }
+                    }
                 }
+                .frame(height: 28)
             }
         }
-        .frame(height: 28)
         .background(Color(NSColor.windowBackgroundColor))
     }
 }
