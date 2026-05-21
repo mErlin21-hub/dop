@@ -12,8 +12,7 @@ final class PaneViewModel: ObservableObject {
 
     // Sort & filter (persisted per pane, survive navigation)
     @Published var quickFilter: String = ""
-    @Published var sortColumn: SortColumn = .name
-    @Published var sortAscending: Bool = true
+    @Published var sortDescriptors: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, order: .forward)]
 
     // Inline rename
     @Published var renamingID: String? = nil
@@ -120,8 +119,8 @@ final class PaneViewModel: ObservableObject {
     // MARK: - Filtered + sorted view of entries
 
     var displayedEntries: [FileEntry] {
-        let filtered: [FileEntry]
         let q = quickFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered: [FileEntry]
         if q.isEmpty {
             filtered = entries
         } else {
@@ -130,16 +129,7 @@ final class PaneViewModel: ObservableObject {
                 $0.kindText.localizedCaseInsensitiveContains(q)
             }
         }
-        return filtered.sorted { lhs, rhs in
-            let result: Bool
-            switch sortColumn {
-            case .name:     result = lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            case .kind:     result = lhs.kindText.localizedCaseInsensitiveCompare(rhs.kindText) == .orderedAscending
-            case .size:     result = lhs.size < rhs.size
-            case .modified: result = (lhs.modificationDate ?? .distantPast) < (rhs.modificationDate ?? .distantPast)
-            }
-            return sortAscending ? result : !result
-        }
+        return sortDescriptors.isEmpty ? filtered : filtered.sorted(using: sortDescriptors)
     }
 
     // MARK: - Inline rename

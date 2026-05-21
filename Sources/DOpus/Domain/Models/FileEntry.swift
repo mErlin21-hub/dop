@@ -25,6 +25,9 @@ struct FileEntry: Identifiable, Hashable, Sendable {
         return Self.dateFormatter.string(from: modificationDate)
     }
 
+    /// Non-optional date for use in sort comparators (nil → .distantPast).
+    var sortableModificationDate: Date { modificationDate ?? .distantPast }
+
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .short

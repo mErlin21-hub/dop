@@ -129,9 +129,10 @@ Selection commands (no default binding — assign in Settings if desired):
 
 ## File List UX
 
-- Table columns: Name, Kind, Size, Modified.
-- Quick filter by name/kind.
-- Sort controls and direction toggle.
+- Table columns: Name, Kind, Size (right-aligned), Modified.
+- **Click any column header to sort** — toggles ascending/descending; the active column shows a sort arrow. Sort state persists per-tab through navigation.
+- **Resize columns** by dragging the divider between column headers.
+- Quick filter by name/kind (text field above the table).
 - Per-pane folder/file/bytes summary and selected-size summary.
 - Double-click folder open respects the macOS system double-click interval.
 - Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.

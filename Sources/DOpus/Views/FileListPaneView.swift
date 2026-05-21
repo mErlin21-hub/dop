@@ -138,21 +138,6 @@ struct FileListPaneView: View {    let title: String
                 TextField("Quick filter", text: $viewModel.quickFilter)
                     .textFieldStyle(.roundedBorder)
 
-                Picker("Sort", selection: $viewModel.sortColumn) {
-                    ForEach(SortColumn.allCases, id: \.self) { column in
-                        Text(column.rawValue).tag(column)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(width: 110)
-
-                Button {
-                    viewModel.sortAscending.toggle()
-                } label: {
-                    Image(systemName: viewModel.sortAscending ? "arrow.up" : "arrow.down")
-                }
-                .help(viewModel.sortAscending ? "Ascending" : "Descending")
-
                 Spacer()
 
                 Text("Folders: \(viewModel.folderCount)")
@@ -172,7 +157,7 @@ struct FileListPaneView: View {    let title: String
                     .foregroundStyle(.red)
             }
 
-            Table(viewModel.displayedEntries, selection: $viewModel.selectedIDs) {
+            Table(viewModel.displayedEntries, selection: $viewModel.selectedIDs, sortOrder: $viewModel.sortDescriptors) {
                 TableColumn("") { entry in
                     Image(systemName: "line.3.horizontal")
                         .foregroundStyle(.tertiary)
@@ -183,7 +168,7 @@ struct FileListPaneView: View {    let title: String
                 }
                 .width(min: 20, ideal: 24, max: 28)
 
-                TableColumn("Name") { entry in
+                TableColumn("Name", value: \.name) { entry in
                     Group {
                         if entry.id == viewModel.renamingID {
                             InlineRenameField(viewModel: viewModel)
@@ -248,19 +233,20 @@ struct FileListPaneView: View {    let title: String
                 }
                 .width(min: 180, ideal: 320)
 
-                TableColumn("Kind") { entry in
+                TableColumn("Kind", value: \.kindText) { entry in
                     Text(entry.kindText)
                         .foregroundStyle(.secondary)
                 }
                 .width(min: 100, ideal: 140)
 
-                TableColumn("Size") { entry in
+                TableColumn("Size", value: \.size) { entry in
                     Text(entry.sizeText)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 90, ideal: 120)
 
-                TableColumn("Modified") { entry in
+                TableColumn("Modified", value: \.sortableModificationDate) { entry in
                     Text(entry.modifiedText)
                         .foregroundStyle(.secondary)
                 }
