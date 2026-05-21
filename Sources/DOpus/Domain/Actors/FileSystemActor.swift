@@ -4,6 +4,7 @@ enum FileCopyError: LocalizedError {
     case destinationNotDirectory(URL)
     case sourceMissing(URL)
     case sameSourceAndDestination(URL)
+    case destinationInsideSource(source: URL, destination: URL)
     case overwriteFailed(source: URL, destination: URL, underlying: Error)
     case copyFailed(source: URL, destination: URL, underlying: Error)
     case moveFailed(source: URL, destination: URL, underlying: Error)
@@ -16,6 +17,8 @@ enum FileCopyError: LocalizedError {
             return "Source file is missing: \(url.path)"
         case .sameSourceAndDestination(let url):
             return "Source and destination are the same path: \(url.path). Choose a different destination folder."
+        case .destinationInsideSource(let source, _):
+            return "Cannot copy \(source.lastPathComponent) into one of its own subfolders. Choose a destination outside the source."
         case .overwriteFailed(let source, let destination, let underlying):
             return "Failed to overwrite while copying \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
         case .copyFailed(let source, let destination, let underlying):
@@ -159,6 +162,15 @@ actor FileSystemActor {
                     var isDirectory: ObjCBool = false
                     guard fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue else {
                         throw FileCopyError.destinationNotDirectory(destination)
+                    }
+
+                    // Pre-flight: reject if destination is inside any source directory
+                    let dstPath = destination.standardizedFileURL.path
+                    for source in sources {
+                        let srcPath = source.standardizedFileURL.path
+                        if dstPath == srcPath || dstPath.hasPrefix(srcPath + "/") {
+                            throw FileCopyError.destinationInsideSource(source: source, destination: destination)
+                        }
                     }
 
                     let total = sources.count
