@@ -268,3 +268,13 @@ Selection commands (no default binding — assign in Settings if desired):
 - Button bar expanded to 4 rows; rows 2–4 are blank and configurable.
 
 - Button bar row count is configurable in Settings → Appearance (1–4 rows, persisted).
+
+## Operations Queue System
+
+- `FileOperation` model: kind, state, progress, items, output lines, timestamps
+- `OperationsQueue` ViewModel: add/cancel/dismiss/dismissDone, task registry
+- `CompactOperationStrip` (Tier 1): inline one-line status above CPU stats, expand chevron
+- `OperationsDrawer` (Tier 2): full card list — progress bars, shell output, per-op cancel/dismiss
+- `UserCommand` enum: `.pane(PaneCommand)` or `.shell(template:label:)` with {f}/{s}/{d} expansion
+- Button bar slots now hold `UserCommand?` — supports future shell slot assignment
+- DOpus-style parameter expansion: `{f}` `{F}` `{p}` `{P}` `{s}` `{d}`

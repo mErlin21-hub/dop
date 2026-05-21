@@ -1,0 +1,61 @@
+import Foundation
+
+/// Central store for all in-flight and recently completed file/shell operations.
+/// ContentView creates one as @StateObject and passes it down to strip/drawer views.
+@MainActor final class OperationsQueue: ObservableObject {
+
+    @Published private(set) var operations: [FileOperation] = []
+
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    // MARK: - Computed helpers
+
+    var isEmpty: Bool { operations.isEmpty }
+
+    var hasRunning: Bool {
+        operations.contains { if case .running = $0.state { return true }; return false }
+    }
+
+    var firstRunning: FileOperation? {
+        operations.first { if case .running = $0.state { return true }; return false }
+    }
+
+    var queuedCount: Int {
+        operations.filter { if case .queued = $0.state { return true }; return false }.count
+    }
+
+    // MARK: - Mutation
+
+    func add(_ op: FileOperation) {
+        operations.append(op)
+    }
+
+    func register(id: UUID, task: Task<Void, Never>) {
+        tasks[id] = task
+    }
+
+    func update(id: UUID, _ transform: (inout FileOperation) -> Void) {
+        guard let idx = operations.firstIndex(where: { $0.id == id }) else { return }
+        transform(&operations[idx])
+    }
+
+    func cancel(id: UUID) {
+        tasks[id]?.cancel()
+        tasks.removeValue(forKey: id)
+        update(id: id) {
+            $0.state = .cancelled
+            $0.completedAt = Date()
+        }
+    }
+
+    func dismiss(id: UUID) {
+        operations.removeAll { $0.id == id }
+        tasks.removeValue(forKey: id)
+    }
+
+    func dismissDone() {
+        let done = operations.filter { $0.state.isTerminal }.map(\.id)
+        operations.removeAll { done.contains($0.id) }
+        done.forEach { tasks.removeValue(forKey: $0) }
+    }
+}

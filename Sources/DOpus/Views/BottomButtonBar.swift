@@ -4,22 +4,22 @@ import AppKit
 /// Total-Commander-style function-key button bar spanning the full window width.
 /// Four configurable rows of 10 slots each; row 1 has default TC-style assignments.
 struct BottomButtonBar: View {
-    let onTrigger: (PaneCommand) -> Void
+    let onTrigger: (UserCommand) -> Void
 
     @AppStorage("settings.buttonBarRows") private var rowCount: Int = 4
 
-    typealias Slot = (fKey: Int, label: String, command: PaneCommand?)
+    typealias Slot = (fKey: Int, label: String, command: UserCommand?)
 
     static let defaultRows: [[Slot]] = [
         // Row 1 — TC defaults
         [(1, "",        nil),
-         (2, "Rename",  .rename),
-         (3, "View",    .quickLook),
+         (2, "Rename",  .pane(.rename)),
+         (3, "View",    .pane(.quickLook)),
          (4, "Edit",    nil),
-         (5, "Copy",    .copyToOther),
-         (6, "Move",    .moveToOther),
-         (7, "New Dir", .newFolder),
-         (8, "Delete",  .moveToTrash),
+         (5, "Copy",    .pane(.copyToOther)),
+         (6, "Move",    .pane(.moveToOther)),
+         (7, "New Dir", .pane(.newFolder)),
+         (8, "Delete",  .pane(.moveToTrash)),
          (9, "",        nil),
          (10,"",        nil)],
         // Row 2 — blank / configurable

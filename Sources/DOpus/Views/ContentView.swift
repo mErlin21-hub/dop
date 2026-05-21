@@ -15,10 +15,12 @@ struct ContentView: View {
 
     @AppStorage("settings.showFavorites") private var showFavorites: Bool = true
 
-    @State private var progress: CopyProgress?
+    @State private var progress: CopyProgress?   // kept for conflict resolver internal use
     @State private var copyTask: Task<Void, Never>?
     @State private var operationError: String?
     @State private var operationLog: [String] = []
+    @StateObject private var opsQueue = OperationsQueue()
+    @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
     @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
     @State private var selectedConflictPolicy: ConflictPolicy = .ask
@@ -84,6 +86,12 @@ struct ContentView: View {
 
             BottomButtonBar(onTrigger: handleCommand)
 
+            CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
+            if drawerExpanded {
+                OperationsDrawer(queue: opsQueue)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if showSystemStatusFooter {
                 HStack(spacing: 12) {
                     Text(systemStats.cpuText)
@@ -97,40 +105,6 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
-            }
-
-            if let progress {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: progress.fraction)
-                    Text("\(progress.action.capitalized) \(progress.currentName) (\(progress.completedItems)/\(progress.totalItems))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if showOperationLog && !operationLog.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Operation Log")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(operationLog.suffix(8), id: \.self) { line in
-                                Text(line)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 96)
-                }
-            }
-
-            if let operationError {
-                Text(operationError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
             }
         }
         .padding(16)
@@ -175,7 +149,6 @@ struct ContentView: View {
                 runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .rename)
             }
             Button("Cancel", role: .cancel) {
-                operationLog.append("Cancelled: conflict resolution dialog")
                 pendingTransfer = nil
             }
         } message: { pending in
@@ -212,7 +185,6 @@ struct ContentView: View {
         let conflictURLs = await fileSystem.conflicts(sources, in: destination)
         let conflicts = conflictURLs.count
 
-        operationLog.append("Start: \(mode.label) \(sources.count) item(s) \(sourcePane.currentURL.path) -> \(destination.path)")
         await DebugEventLogger.shared.log(
             category: mode.rawValue,
             action: "start",
@@ -238,7 +210,19 @@ struct ContentView: View {
         showConflictResolver = false
         pendingTransfer = nil
 
-        copyTask = Task {
+        let srcPath = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
+        let desc = "\(srcPath) → \(destination.lastPathComponent)"
+        var op = FileOperation(
+            kind: mode == .copy ? .copy : .move,
+            description: desc
+        )
+        op.state = .running
+        op.totalItems = sources.count
+        op.startedAt = Date()
+        opsQueue.add(op)
+        let opID = op.id
+
+        let task = Task {
             do {
                 let stream: AsyncThrowingStream<CopyProgress, Error>
                 if mode == .copy {
@@ -246,41 +230,40 @@ struct ContentView: View {
                 } else {
                     stream = await fileSystem.moveItems(sources, to: destination, policy: policy)
                 }
-
                 for try await update in stream {
                     progress = update
-                    operationLog.append("\(update.action.capitalized): \(update.currentName) (\(update.completedItems)/\(update.totalItems))")
+                    opsQueue.update(id: opID) {
+                        $0.progress = update.fraction
+                        $0.currentItem = update.currentName
+                        $0.completedItems = update.completedItems
+                        $0.totalItems = update.totalItems
+                    }
                     await DebugEventLogger.shared.log(
-                        category: mode.rawValue,
-                        action: "progress",
-                        payload: [
-                            "file": update.currentName,
-                            "completed": String(update.completedItems),
-                            "total": String(update.totalItems),
-                            "action": update.action
-                        ]
+                        category: mode.rawValue, action: "progress",
+                        payload: ["file": update.currentName,
+                                  "completed": String(update.completedItems),
+                                  "total": String(update.totalItems)]
                     )
                 }
                 await leftTabs.active.load()
                 await rightTabs.active.load()
-                operationLog.append("Completed: \(mode.label.lowercased()) finished")
+                opsQueue.update(id: opID) { $0.state = .completed; $0.completedAt = Date() }
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "completed")
             } catch is CancellationError {
-                operationError = "\(mode.label) cancelled"
-                operationLog.append("Cancelled: by user")
+                opsQueue.update(id: opID) { $0.state = .cancelled; $0.completedAt = Date() }
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "cancelled")
             } catch {
-                operationError = error.localizedDescription
-                operationLog.append("Error: \(error.localizedDescription)")
+                opsQueue.update(id: opID) { $0.state = .failed(error.localizedDescription); $0.completedAt = Date() }
                 await DebugEventLogger.shared.log(
-                    category: mode.rawValue,
-                    action: "error",
+                    category: mode.rawValue, action: "error",
                     payload: ["message": error.localizedDescription]
                 )
             }
             progress = nil
             copyTask = nil
         }
+        copyTask = task
+        opsQueue.register(id: opID, task: task)
     }
 
     @MainActor
@@ -294,7 +277,7 @@ struct ContentView: View {
                     "leftSelected": String(self.leftTabs.active.selectedIDs.count),
                     "rightSelected": String(self.rightTabs.active.selectedIDs.count),
                     "activePane": self.activePane.rawValue,
-                    "copyRunning": self.copyTask == nil ? "false" : "true",
+                    "copyRunning": self.opsQueue.hasRunning ? "true" : "false",
                     "conflictPolicy": self.selectedConflictPolicy.rawValue,
                     "logPath": logPath
                 ]
@@ -423,15 +406,12 @@ struct ContentView: View {
         let uniqueURLs = Array(Set(urls.map { $0.standardizedFileURL }))
         guard !uniqueURLs.isEmpty else { return }
 
-        operationError = nil
         progress = nil
-        operationLog.removeAll(keepingCapacity: true)
 
         let destination = destinationPane == .left ? leftTabs.active.currentURL : rightTabs.active.currentURL
         let conflictURLs = await fileSystem.conflicts(uniqueURLs, in: destination)
         let conflicts = conflictURLs.count
 
-        operationLog.append("Start: drop-copy \(uniqueURLs.count) item(s) -> \(destination.path)")
         await DebugEventLogger.shared.log(
             category: "copy",
             action: "drop-start",
@@ -502,14 +482,23 @@ struct ContentView: View {
 
             // Dispatch everything else through the customisable command store.
             guard let cmd = KeyBindingsStore.shared.command(for: event) else { return event }
-            handleCommand(cmd)
+            handleCommand(.pane(cmd))
             return nil
         }
     }
 
     // MARK: - Unified command dispatch (key monitor + bottom button bar)
 
-    func handleCommand(_ cmd: PaneCommand) {
+    func handleCommand(_ cmd: UserCommand) {
+        switch cmd {
+        case .pane(let paneCmd):
+            handlePaneCommand(paneCmd)
+        case .shell(let template, let label):
+            executeShell(template: expandTemplate(template), label: label)
+        }
+    }
+
+    private func handlePaneCommand(_ cmd: PaneCommand) {
         switch cmd {
         case .copyToOther:
             if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .copy) }
@@ -526,6 +515,61 @@ struct ContentView: View {
         default:
             activeSelectedPane.dispatch(cmd)
         }
+    }
+
+    // MARK: - Shell command execution
+
+    private func expandTemplate(_ template: String) -> String {
+        let src = activeSelectedPane
+        let dst = activePane == .left ? rightTabs.active : leftTabs.active
+        let selected = src.selectedURLs()
+        var result = template
+        result = result.replacingOccurrences(of: "{f}",  with: selected.first?.lastPathComponent ?? "")
+        result = result.replacingOccurrences(of: "{F}",  with: selected.map(\.lastPathComponent).joined(separator: " "))
+        result = result.replacingOccurrences(of: "{p}",  with: selected.first?.path ?? "")
+        result = result.replacingOccurrences(of: "{P}",  with: selected.map(\.path).joined(separator: " "))
+        result = result.replacingOccurrences(of: "{s}",  with: src.currentURL.path)
+        result = result.replacingOccurrences(of: "{d}",  with: dst.currentURL.path)
+        return result
+    }
+
+    private func executeShell(template: String, label: String) {
+        var op = FileOperation(kind: .shell(template), description: label.isEmpty ? template : label)
+        op.state = .running
+        op.startedAt = Date()
+        opsQueue.add(op)
+        let opID = op.id
+        let task = Task<Void, Never> {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-c", template]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            do {
+                try process.run()
+                process.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                let outputStr = String(data: data, encoding: .utf8) ?? ""
+                let lines = outputStr.components(separatedBy: "\n").filter { !$0.isEmpty }
+                let exitOK = process.terminationStatus == 0
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.output = lines
+                        $0.state = exitOK ? .completed : .failed("Exit \(process.terminationStatus)")
+                        $0.completedAt = Date()
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.state = .failed(error.localizedDescription)
+                        $0.completedAt = Date()
+                    }
+                }
+            }
+        }
+        opsQueue.register(id: opID, task: task)
     }
 
     // MARK: - Modal helpers for keyboard-triggered file operations
