@@ -41,7 +41,8 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
+          VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 0) {
                 if showFavorites {
                     FavoritesSidebarView(
@@ -160,7 +161,11 @@ struct ContentView: View {
                     .foregroundStyle(.red)
             }
         }
-        .padding(16)
+          .padding(16)
+
+          Divider()
+          BottomButtonBar(onTrigger: handleCommand)
+        }
         .task {
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured
@@ -209,7 +214,6 @@ struct ContentView: View {
             Text("\(pending.conflicts) item(s) already exist in destination. Choose how to continue.")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 4)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -530,24 +534,29 @@ struct ContentView: View {
 
             // Dispatch everything else through the customisable command store.
             guard let cmd = KeyBindingsStore.shared.command(for: event) else { return event }
-
-            switch cmd {
-            case .copyToOther:
-                if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .copy) }
-            case .moveToOther:
-                if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .move) }
-            case .newFolder:
-                promptNewFolderInActivePane()
-            case .rename:
-                if let entry = activeSelectedPane.selectedEntry {
-                    activeSelectedPane.startInlineRename(entry)
-                }
-            case .moveToTrash:
-                if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
-            default:
-                activeSelectedPane.dispatch(cmd)
-            }
+            handleCommand(cmd)
             return nil
+        }
+    }
+
+    // MARK: - Unified command dispatch (key monitor + bottom button bar)
+
+    func handleCommand(_ cmd: PaneCommand) {
+        switch cmd {
+        case .copyToOther:
+            if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .copy) }
+        case .moveToOther:
+            if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .move) }
+        case .newFolder:
+            promptNewFolderInActivePane()
+        case .rename:
+            if let entry = activeSelectedPane.selectedEntry {
+                activeSelectedPane.startInlineRename(entry)
+            }
+        case .moveToTrash:
+            if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
+        default:
+            activeSelectedPane.dispatch(cmd)
         }
     }
 

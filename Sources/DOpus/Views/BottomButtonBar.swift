@@ -1,0 +1,84 @@
+import SwiftUI
+import AppKit
+
+/// Total-Commander-style function-key button bar spanning the full window width.
+/// Slots 1–10 correspond to F1–F10; unassigned slots show only the Fn label.
+struct BottomButtonBar: View {
+    let onTrigger: (PaneCommand) -> Void
+
+    // Default slot assignments — mirrors classic dual-pane file manager convention.
+    static let defaultSlots: [(fKey: Int, label: String, command: PaneCommand?)] = [
+        (1,  "",        nil),
+        (2,  "Rename",  .rename),
+        (3,  "View",    .quickLook),
+        (4,  "Edit",    nil),
+        (5,  "Copy",    .copyToOther),
+        (6,  "Move",    .moveToOther),
+        (7,  "New Dir", .newFolder),
+        (8,  "Delete",  .moveToTrash),
+        (9,  "",        nil),
+        (10, "",        nil),
+    ]
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(Self.defaultSlots, id: \.fKey) { slot in
+                FnKeyButton(fKey: slot.fKey, label: slot.label, hasAction: slot.command != nil) {
+                    if let cmd = slot.command { onTrigger(cmd) }
+                }
+            }
+        }
+        .frame(height: 28)
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+}
+
+private struct FnKeyButton: View {
+    let fKey: Int
+    let label: String
+    let hasAction: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topLeading) {
+                Group {
+                    if isHovered && hasAction {
+                        Color.accentColor.opacity(0.12)
+                    } else {
+                        Color.secondary.opacity(0.06)
+                    }
+                }
+
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Text("F\(fKey)")
+                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 4)
+                            .padding(.top, 2)
+                        Spacer()
+                    }
+                    Spacer(minLength: 0)
+                    Text(label)
+                        .font(.system(size: 11))
+                        .foregroundStyle(hasAction ? .primary : .tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, 3)
+                        .padding(.bottom, 3)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .frame(height: 28)
+        .overlay(
+            Rectangle()
+                .stroke(Color.secondary.opacity(0.18), lineWidth: 0.5)
+        )
+        .onHover { isHovered = $0 }
+    }
+}

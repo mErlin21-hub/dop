@@ -252,3 +252,13 @@ Selection commands (no default binding — assign in Settings if desired):
 - Detail area updates based on selected section, using grouped forms and modern SwiftUI styling.
 - Matches the look and feel of macOS 15 Sequoia System Settings.
 - All settings are persistent and live-wired to the UI.
+
+## Bottom Button Bar (Total Commander Style)
+
+- 10 function-key slots (F1–F10) spanning the full width at the bottom of the window.
+- Default assignments: F2 Rename, F3 View, F5 Copy, F6 Move, F7 New Dir, F8 Delete.
+- F1, F4, F9, F10 displayed as blank/reserved slots, configurable for future commands.
+- Each slot shows the Fn number at top-left and a centered command label.
+- Hover highlight on active slots (accent color stroke).
+- Button taps share the same `handleCommand()` dispatch path as keyboard shortcuts.
+- Bar sits flush below the padded content area (no extra margin).
