@@ -23,6 +23,11 @@ struct DOpusApp: App {
             ContentView()
         }
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About DOpus") {
+                    NSApp.orderFrontStandardAboutPanel(options: AppVersion.aboutPanelOptions)
+                }
+            }
             CommandMenu("View") {
                 SidebarToggleCommand()
             }
