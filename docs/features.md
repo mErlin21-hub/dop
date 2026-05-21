@@ -97,7 +97,7 @@ All shortcuts are customisable in Settings → Shortcuts. Click **Record** next 
 any command, press the desired key combination, and it persists to UserDefaults.
 **Reset** restores a single command; **Reset All** restores all defaults.
 
-Default bindings:
+Default bindings (all now fire correctly, including bare F-keys and arrow keys):
 
 | Key | Action |
 |-----|--------|
@@ -172,7 +172,7 @@ All shortcuts are customisable in Settings → Shortcuts. Click **Record** next 
 any command, press the desired key combination, and it persists to UserDefaults.
 **Reset** restores a single command; **Reset All** restores all defaults.
 
-Default bindings:
+Default bindings (all now fire correctly, including bare F-keys and arrow keys):
 
 | Key | Action |
 |-----|--------|

@@ -11,15 +11,27 @@ struct KeyBinding: Codable, Hashable {
             .intersection(.deviceIndependentFlagsMask).rawValue
     }
 
-    /// Convenience init from a live key-down event (always succeeds).
+    /// Convenience init from a live key-down event — strips .function / .numericPad
+    /// so recorded bindings are consistent with how matches() compares them.
     init(event: NSEvent) {
+        let stripped: NSEvent.ModifierFlags = [.function, .numericPad]
         keyCode   = event.keyCode
-        modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
+        modifiers = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting(stripped)
+            .rawValue
     }
 
     func matches(_ event: NSEvent) -> Bool {
-        event.keyCode == keyCode
-            && event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue == modifiers
+        // .function and .numericPad describe the physical key type, not a
+        // modifier the user intentionally held. Strip them before comparing so
+        // bare F-keys, arrow keys, and numpad keys match bindings with 0 modifiers.
+        let stripped: NSEvent.ModifierFlags = [.function, .numericPad]
+        let eventMods = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting(stripped)
+        let storedMods = NSEvent.ModifierFlags(rawValue: modifiers)
+        return event.keyCode == keyCode && eventMods == storedMods
     }
 
     /// Human-readable string, e.g. "⌘⇧F5" or "⌫".
