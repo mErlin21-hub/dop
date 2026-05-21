@@ -41,8 +41,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-          VStack(spacing: 12) {
+        VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 0) {
                 if showFavorites {
                     FavoritesSidebarView(
@@ -83,34 +82,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            HStack(spacing: 12) {
-                Button("Copy Active → Other") {
-                    startTransfer(mode: .copy)
-                }
-                .disabled(activeSelectedPane.selectedIDs.isEmpty || copyTask != nil)
-
-                Button("Move Active → Other") {
-                    startTransfer(mode: .move)
-                }
-                .disabled(activeSelectedPane.selectedIDs.isEmpty || copyTask != nil)
-
-                Picker("Conflicts", selection: $selectedConflictPolicy) {
-                    ForEach(ConflictPolicy.allCases, id: \.self) { policy in
-                        Text(policy.label).tag(policy)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(width: 130)
-
-                if copyTask != nil {
-                    Button("Cancel") {
-                        copyTask?.cancel()
-                    }
-                    .keyboardShortcut(.escape, modifiers: [])
-                }
-
-                Spacer()
-            }
+            BottomButtonBar(onTrigger: handleCommand)
 
             if showSystemStatusFooter {
                 HStack(spacing: 12) {
@@ -161,11 +133,7 @@ struct ContentView: View {
                     .foregroundStyle(.red)
             }
         }
-          .padding(16)
-
-          Divider()
-          BottomButtonBar(onTrigger: handleCommand)
-        }
+        .padding(16)
         .task {
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured

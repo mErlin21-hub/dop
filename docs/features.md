@@ -262,3 +262,5 @@ Selection commands (no default binding — assign in Settings if desired):
 - Hover highlight on active slots (accent color stroke).
 - Button taps share the same `handleCommand()` dispatch path as keyboard shortcuts.
 - Bar sits flush below the padded content area (no extra margin).
+
+> Button bar is positioned above the CPU/memory status row.
