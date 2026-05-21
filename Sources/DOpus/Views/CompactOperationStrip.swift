@@ -52,8 +52,9 @@ struct CompactOperationStrip: View {
                 .font(.system(size: 11))
                 .foregroundStyle(primaryForeground(for: op))
 
-                // Inline progress bar (when running with known fraction)
-                if case .running = op.state, let frac = op.progress {
+                // Inline progress bar — always shown when running
+                if case .running = op.state {
+                    let frac = op.progress ?? 0
                     ProgressView(value: frac)
                         .progressViewStyle(.linear)
                         .frame(width: 80)

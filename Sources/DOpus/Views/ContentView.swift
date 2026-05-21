@@ -218,6 +218,7 @@ struct ContentView: View {
         )
         op.state = .running
         op.totalItems = sources.count
+        op.progress = 0.0
         op.startedAt = Date()
         opsQueue.add(op)
         let opID = op.id

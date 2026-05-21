@@ -41,3 +41,5 @@ Template:
 
 - Commit message template: `.gitmessage`
 - Feature docs checklist: `docs/templates/feature-doc-checklist.md`
+
+<!-- v0.1 -->

@@ -91,19 +91,12 @@ private struct OperationCard: View {
                 }
             }
 
-            // Progress bar
+            // Progress bar — always determinate (0 when starting, fraction when running)
             if case .running = op.state {
-                if let frac = op.progress {
-                    ProgressView(value: frac)
-                        .progressViewStyle(.linear)
-                        .scaleEffect(x: 1, y: 0.7)
-                        .padding(.leading, 24)
-                } else {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .scaleEffect(x: 1, y: 0.7)
-                        .padding(.leading, 24)
-                }
+                ProgressView(value: op.progress ?? 0)
+                    .progressViewStyle(.linear)
+                    .scaleEffect(x: 1, y: 0.7)
+                    .padding(.leading, 24)
             }
 
             // Shell output (expandable)
@@ -167,9 +160,9 @@ private struct OperationCard: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         case .running:
-            ProgressView()
-                .scaleEffect(0.55)
-                .frame(width: 16, height: 16)
+            Image(systemName: op.kind.icon)
+                .font(.system(size: 12))
+                .foregroundStyle(Color.accentColor)
         case .completed:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 12))
