@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 @MainActor
 final class PaneViewModel: ObservableObject {
@@ -13,6 +14,8 @@ final class PaneViewModel: ObservableObject {
     // Sort & filter (persisted per pane, survive navigation)
     @Published var quickFilter: String = ""
     @Published var sortDescriptors: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, order: .forward)]
+
+    @AppStorage("settings.foldersFirst") private var foldersFirst: Bool = true
 
     // Inline rename
     @Published var renamingID: String? = nil
@@ -129,10 +132,14 @@ final class PaneViewModel: ObservableObject {
                 $0.kindText.localizedCaseInsensitiveContains(q)
             }
         }
-        return sortDescriptors.isEmpty ? filtered : filtered.sorted(using: sortDescriptors)
+        var sorted = sortDescriptors.isEmpty ? filtered : filtered.sorted(using: sortDescriptors)
+        if foldersFirst {
+            let dirs  = sorted.filter(\.isDirectory)
+            let files = sorted.filter { !$0.isDirectory }
+            sorted = dirs + files
+        }
+        return sorted
     }
-
-    // MARK: - Inline rename
 
     func startInlineRename(_ entry: FileEntry) {
         renamingID = entry.id

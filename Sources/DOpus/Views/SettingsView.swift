@@ -36,6 +36,7 @@ struct SettingsView: View {
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
+    @AppStorage("settings.foldersFirst") private var foldersFirst = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
     @AppStorage("settings.enableDebugOnLaunch") private var enableDebugOnLaunch = false
@@ -96,6 +97,7 @@ struct SettingsView: View {
                 Toggle("Show operation log", isOn: $showOperationLog)
                 Toggle("Show system status footer", isOn: $showSystemStatusFooter)
                 Toggle("Show selected item summary", isOn: $showSelectedSummary)
+                Toggle("Show folders before files", isOn: $foldersFirst)
             }
             .formStyle(.grouped)
         }
