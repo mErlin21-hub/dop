@@ -1,5 +1,15 @@
 # Built Features (Current)
 
+## Path Bar Autocomplete
+
+- Typing any absolute path in the address bar shows a floating dropdown of
+  matching filesystem entries (case-insensitive, hidden files included).
+- Directories get a trailing `/` — selecting one refreshes the list for that
+  level so you can keep drilling down without pressing Enter.
+- Selecting a file entry navigates to it immediately.
+- **Keyboard**: ↓/↑ navigate the list; Enter confirms the highlighted item; Esc
+  dismisses the dropdown.
+
 ## In-App Help (⌘⇧/)
 
 - Help window opened via Help menu or ⌘⇧/.

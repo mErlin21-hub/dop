@@ -19,6 +19,8 @@ struct FileListPaneView: View {
     @State private var sortColumn: SortColumn = .name
     @State private var sortAscending: Bool = true
     @State private var lastSelectedID: String?
+    @FocusState private var pathFocused: Bool
+    @State private var suggestionIndex: Int = -1
 
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
@@ -108,15 +110,65 @@ struct FileListPaneView: View {
                 .help("Choose Folder")
 
                 TextField("Path", text: $viewModel.pathText)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        Task { await viewModel.navigateToCurrentPathField() }
-                    }
+                        .textFieldStyle(.roundedBorder)
+                        .focused($pathFocused)
+                        .onSubmit {
+                            let sug = viewModel.pathSuggestions
+                            if suggestionIndex >= 0 && suggestionIndex < sug.count {
+                                applyCompletion(sug[suggestionIndex])
+                            } else {
+                                viewModel.clearPathSuggestions()
+                                suggestionIndex = -1
+                                Task { await viewModel.navigateToCurrentPathField() }
+                            }
+                        }
+                        .onChange(of: viewModel.pathText) {
+                            if pathFocused {
+                                viewModel.computePathSuggestions()
+                                suggestionIndex = -1
+                            }
+                        }
+                        .onChange(of: pathFocused) { _, focused in
+                            if !focused {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                    viewModel.clearPathSuggestions()
+                                    suggestionIndex = -1
+                                }
+                            }
+                        }
+                        .onKeyPress(.downArrow) {
+                            let cap = min(viewModel.pathSuggestions.count, 10)
+                            guard cap > 0 else { return .ignored }
+                            suggestionIndex = min(suggestionIndex + 1, cap - 1)
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            guard !viewModel.pathSuggestions.isEmpty else { return .ignored }
+                            if suggestionIndex > 0 { suggestionIndex -= 1 }
+                            else { suggestionIndex = -1 }
+                            return .handled
+                        }
+                        .onKeyPress(.escape) {
+                            viewModel.clearPathSuggestions()
+                            suggestionIndex = -1
+                            return .handled
+                        }
+                        .overlay(alignment: .topLeading) {
+                            if pathFocused && !viewModel.pathSuggestions.isEmpty {
+                                PathCompletionList(
+                                    suggestions: viewModel.pathSuggestions,
+                                    selectedIndex: $suggestionIndex,
+                                    onSelect: { applyCompletion($0) }
+                                )
+                                .offset(y: 28)
+                            }
+                        }
 
                 Button("Load") {
                     Task { await viewModel.navigateToCurrentPathField() }
                 }
             }
+            .zIndex(1)
 
             HStack(spacing: 8) {
                 TextField("Quick filter", text: $quickFilter)
@@ -381,5 +433,65 @@ struct FileListPaneView: View {
         }
 
         Task { await viewModel.moveToTrash(entry) }
+    }
+
+    private func applyCompletion(_ chosen: String) {
+        viewModel.pathText = chosen
+        suggestionIndex = -1
+        if chosen.hasSuffix("/") {
+            // Still a directory prefix — refresh suggestions so the user can drill deeper
+            viewModel.computePathSuggestions()
+        } else {
+            viewModel.clearPathSuggestions()
+            Task { await viewModel.navigateToCurrentPathField() }
+        }
+    }
+}
+
+// MARK: - Path autocomplete dropdown
+
+private struct PathCompletionList: View {
+    let suggestions: [String]
+    @Binding var selectedIndex: Int
+    let onSelect: (String) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var bgColor: Color {
+        colorScheme == .dark ? Color(white: 0.13) : Color(white: 0.97)
+    }
+    private var borderColor: Color {
+        colorScheme == .dark ? Color(white: 0.35) : Color(white: 0.6)
+    }
+
+    var body: some View {
+        let capped = Array(suggestions.prefix(10))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(0 ..< capped.count, id: \.self) { idx in
+                CompletionRow(path: capped[idx], isSelected: idx == selectedIndex)
+                    .onTapGesture { onSelect(capped[idx]) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: 200, alignment: .topLeading)
+        .background(bgColor)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(borderColor, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+    }
+}
+
+private struct CompletionRow: View {
+    let path: String
+    let isSelected: Bool
+
+    var body: some View {
+        Text(path)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Color.primary)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(isSelected ? Color.accentColor.opacity(0.3) : Color.clear)
     }
 }

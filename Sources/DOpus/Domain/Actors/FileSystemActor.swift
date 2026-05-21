@@ -109,6 +109,39 @@ actor FileSystemActor {
         try fileManager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
     }
 
+    /// Returns path strings for tab-completion of `text`. Directories get a trailing "/".
+    func pathCompletions(for text: String) -> [String] {
+        guard text.hasPrefix("/") else { return [] }
+
+        let parentPath: String
+        let prefix: String
+        if text.hasSuffix("/") {
+            parentPath = text
+            prefix = ""
+        } else {
+            let url = URL(fileURLWithPath: text)
+            parentPath = url.deletingLastPathComponent().path
+            prefix = url.lastPathComponent
+        }
+        // Listing the root without a prefix would be too noisy
+        if parentPath == "/" && prefix.isEmpty { return [] }
+
+        let parentURL = URL(fileURLWithPath: parentPath)
+        guard let children = try? fileManager.contentsOfDirectory(
+            at: parentURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: []
+        ) else { return [] }
+
+        return children
+            .filter { prefix.isEmpty || $0.lastPathComponent.lowercased().hasPrefix(prefix.lowercased()) }
+            .compactMap { item -> String? in
+                let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+                return item.path + (isDir ? "/" : "")
+            }
+            .sorted()
+    }
+
     private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
             Task {

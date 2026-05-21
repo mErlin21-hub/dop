@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class PaneViewModel: ObservableObject {
     @Published var pathText: String
+    @Published var pathSuggestions: [String] = []
     @Published var entries: [FileEntry] = []
     @Published var selectedIDs: Set<String> = []
     @Published var isLoading = false
@@ -93,6 +94,18 @@ final class PaneViewModel: ObservableObject {
 
     func navigateToCurrentPathField() async {
         await navigate(to: currentURL)
+    }
+
+    func computePathSuggestions() {
+        let text = pathText
+        Task {
+            let results = await fileSystem.pathCompletions(for: text)
+            pathSuggestions = results
+        }
+    }
+
+    func clearPathSuggestions() {
+        pathSuggestions = []
     }
 
     func navigate(to url: URL, addToHistory: Bool = true) async {
