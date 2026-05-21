@@ -1,5 +1,30 @@
 # Built Features (Current)
 
+## Keyboard Shortcuts (Customisable)
+
+All shortcuts are customisable in Settings → Shortcuts. Click **Record** next to
+any command, press the desired key combination, and it persists to UserDefaults.
+**Reset** restores a single command; **Reset All** restores all defaults.
+
+Default bindings:
+
+| Key | Action |
+|-----|--------|
+| F2 | Rename selected item |
+| F5 | Copy to other pane |
+| F6 | Move to other pane |
+| F7 | New Folder |
+| ⌫  | Move to Trash |
+| ↩  | Open selected (file → default app; folder → navigate) |
+| Space | Quick Look |
+| ⌘↑ | Navigate Up |
+| ⌘\[ | Go Back |
+| ⌘\] | Go Forward |
+| Tab | Toggle active pane (hardcoded, not reassignable) |
+
+Selection commands (no default binding — assign in Settings if desired):
+- Select All, Invert Selection, Select by Extension
+
 ## File Browsing
 
 - Dual-pane layout with independent path/navigation state.

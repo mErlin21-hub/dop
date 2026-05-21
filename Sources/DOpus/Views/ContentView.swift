@@ -29,6 +29,7 @@ struct ContentView: View {
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
+    @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 
     init() {
         let fs = FileSystemActor()
@@ -450,43 +451,94 @@ struct ContentView: View {
     private func installKeyMonitorIfNeeded() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                // Double-click opens selected folder. Return `event` so Table can still update
-                // its own selection; defer our action so Table processes the click first.
+                // Double-click opens the selected item. Return `event` so Table updates
+                // its selection first; defer so selectedIDs reflects the clicked row.
                 if event.clickCount == 2 {
                     let pane = activeSelectedPane
-                    DispatchQueue.main.async { pane.openSelectedIfDirectory() }
+                    DispatchQueue.main.async { pane.openSelected() }
                 }
                 return event
             }
         }
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if isTextInputFocused() {
-                return event
-            }
+            if isTextInputFocused() { return event }
 
-            // Tab without modifiers toggles active pane; keep Shift+Tab for system focus navigation.
+            // Tab (no modifier): toggle active pane — hardcoded, not in the command store.
             if event.keyCode == 48,
                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
                 toggleActivePane()
                 return nil
             }
 
-            // Space opens Quick Look for the selected item in active pane.
-            if event.keyCode == 49,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
-                activeSelectedPane.quickLookSelected()
-                return nil
-            }
+            // Dispatch everything else through the customisable command store.
+            guard let cmd = KeyBindingsStore.shared.command(for: event) else { return event }
 
-            // Return/Enter opens the selected folder in the active pane.
-            if event.keyCode == 36,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
-                activeSelectedPane.openSelectedIfDirectory()
-                return nil
+            switch cmd {
+            case .copyToOther:
+                if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .copy) }
+            case .moveToOther:
+                if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .move) }
+            case .newFolder:
+                promptNewFolderInActivePane()
+            case .rename:
+                if let entry = activeSelectedPane.selectedEntry { promptRenameInActivePane(entry) }
+            case .moveToTrash:
+                if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
+            default:
+                activeSelectedPane.dispatch(cmd)
             }
-            return event
+            return nil
         }
+    }
+
+    // MARK: - Modal helpers for keyboard-triggered file operations
+
+    private func promptNewFolderInActivePane() {
+        let alert = NSAlert()
+        alert.messageText = "New Folder"
+        alert.informativeText = "Enter a name for the new folder:"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = "untitled folder"
+        field.selectText(nil)
+        alert.accessoryView = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue
+        let pane = activeSelectedPane
+        Task { await pane.createNewFolder(name: name) }
+    }
+
+    private func promptRenameInActivePane(_ entry: FileEntry) {
+        let alert = NSAlert()
+        alert.messageText = "Rename \"\(entry.name)\""
+        alert.informativeText = "Enter a new name:"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = entry.name
+        alert.accessoryView = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let newName = field.stringValue
+        let pane = activeSelectedPane
+        Task { await pane.rename(entry, to: newName) }
+    }
+
+    private func promptTrashInActivePane(_ entry: FileEntry) {
+        if confirmMoveToTrash {
+            let alert = NSAlert()
+            alert.messageText = "Move \"\(entry.name)\" to Trash?"
+            alert.informativeText = "You can restore it later from Trash."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Move to Trash")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let pane = activeSelectedPane
+        Task { await pane.moveToTrash(entry) }
     }
 
     private func removeKeyMonitor() {

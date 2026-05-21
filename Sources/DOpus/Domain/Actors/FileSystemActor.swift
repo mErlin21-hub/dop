@@ -105,6 +105,10 @@ actor FileSystemActor {
         _ = try fileManager.trashItem(at: url, resultingItemURL: nil)
     }
 
+    func createDirectory(at url: URL) throws {
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
+    }
+
     private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
             Task {

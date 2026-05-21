@@ -4,33 +4,28 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case appearance
     case transfers
+    case shortcuts
     case advanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .general:
-            return "General"
-        case .appearance:
-            return "Appearance"
-        case .transfers:
-            return "Transfers"
-        case .advanced:
-            return "Advanced"
+        case .general:   return "General"
+        case .appearance: return "Appearance"
+        case .transfers: return "Transfers"
+        case .shortcuts: return "Shortcuts"
+        case .advanced:  return "Advanced"
         }
     }
 
     var icon: String {
         switch self {
-        case .general:
-            return "gear"
-        case .appearance:
-            return "paintbrush"
-        case .transfers:
-            return "arrow.left.arrow.right"
-        case .advanced:
-            return "wrench.and.screwdriver"
+        case .general:   return "gear"
+        case .appearance: return "paintbrush"
+        case .transfers: return "arrow.left.arrow.right"
+        case .shortcuts: return "keyboard"
+        case .advanced:  return "wrench.and.screwdriver"
         }
     }
 }
@@ -77,14 +72,11 @@ struct SettingsView: View {
 
             Group {
                 switch selection ?? .general {
-                case .general:
-                    generalView
-                case .appearance:
-                    appearanceView
-                case .transfers:
-                    transfersView
-                case .advanced:
-                    advancedView
+                case .general:    generalView
+                case .appearance: appearanceView
+                case .transfers:  transfersView
+                case .shortcuts:  shortcutsView
+                case .advanced:   advancedView
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -151,5 +143,112 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .font(.caption)
         }
+    }
+
+    // MARK: - Shortcuts
+
+    private var shortcutsView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Keyboard Shortcuts")
+                    .font(.title2.weight(.semibold))
+                Spacer()
+                Button("Reset All") { KeyBindingsStore.shared.resetToDefaults() }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
+            }
+
+            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab is reserved for pane switching and cannot be reassigned.")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+
+            let categories = ["File Operations", "Selection", "Navigation"]
+            let grouped = Dictionary(grouping: PaneCommand.allCases, by: \.category)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(categories, id: \.self) { category in
+                        if let commands = grouped[category] {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(category)
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.bottom, 6)
+
+                                ForEach(commands) { command in
+                                    HStack {
+                                        Text(command.label)
+                                            .frame(minWidth: 200, alignment: .leading)
+                                        Spacer()
+                                        KeyRecorderView(command: command,
+                                                        store: KeyBindingsStore.shared)
+                                    }
+                                    .padding(.vertical, 5)
+                                    Divider()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+// MARK: - Key recorder control
+
+private struct KeyRecorderView: View {
+    let command: PaneCommand
+    @ObservedObject var store: KeyBindingsStore
+
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    private var currentBinding: KeyBinding? { store.bindings[command] }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if recording {
+                Text("Press any key…")
+                    .foregroundStyle(.orange)
+                    .frame(minWidth: 110, alignment: .leading)
+                    .font(.system(.body, design: .monospaced))
+                Button("Cancel") { stopRecording() }
+                    .buttonStyle(.borderless)
+            } else {
+                Text(currentBinding?.displayString ?? "—")
+                    .frame(minWidth: 110, alignment: .leading)
+                    .foregroundStyle(currentBinding == nil ? .tertiary : .primary)
+                    .font(.system(.body, design: .monospaced))
+                Button("Record") { startRecording() }
+                    .buttonStyle(.borderless)
+                Button("Reset") {
+                    store.setBinding(command.defaultBinding, for: command)
+                }
+                .buttonStyle(.borderless)
+                .disabled(currentBinding == command.defaultBinding)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 {   // Esc = cancel
+                stopRecording()
+                return nil
+            }
+            store.setBinding(KeyBinding(event: event), for: command)
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
     }
 }

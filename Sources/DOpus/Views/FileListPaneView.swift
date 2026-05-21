@@ -109,11 +109,13 @@ struct FileListPaneView: View {
 
                 TextField("Path", text: $viewModel.pathText)
                     .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        Task { await viewModel.navigateToCurrentPathField() }
+                    }
 
                 Button("Load") {
                     Task { await viewModel.navigateToCurrentPathField() }
                 }
-                .keyboardShortcut(.return, modifiers: [.command])
             }
 
             HStack(spacing: 8) {

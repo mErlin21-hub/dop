@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -162,6 +163,72 @@ final class PaneViewModel: ObservableObject {
     func openSelectedIfDirectory() {
         guard let entry = selectedEntry, entry.isDirectory else { return }
         Task { await openEntryIfDirectory(entry) }
+    }
+
+    /// Open selected item: navigate into a folder, or launch a file with the default app.
+    func openSelected() {
+        guard let entry = selectedEntry else { return }
+        if entry.isDirectory {
+            Task { await openEntryIfDirectory(entry) }
+        } else {
+            NSWorkspace.shared.open(entry.url)
+        }
+    }
+
+    // MARK: - Selection helpers
+
+    func selectAll() {
+        selectedIDs = Set(entries.map(\.id))
+    }
+
+    func invertSelection() {
+        let all = Set(entries.map(\.id))
+        selectedIDs = all.subtracting(selectedIDs)
+    }
+
+    /// Select every entry whose file extension matches the currently selected item.
+    func selectByExtension() {
+        guard let entry = selectedEntry else { return }
+        let ext = entry.url.pathExtension.lowercased()
+        selectedIDs = Set(entries.filter { $0.url.pathExtension.lowercased() == ext }.map(\.id))
+    }
+
+    // MARK: - New folder
+
+    func createNewFolder(name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let folderURL = currentURL.appendingPathComponent(trimmed)
+        do {
+            try await fileSystem.createDirectory(at: folderURL)
+            await DebugEventLogger.shared.log(
+                category: "pane", action: "new-folder",
+                payload: ["path": folderURL.path]
+            )
+            await load()
+            selectedIDs = [folderURL.path]   // FileEntry.id == url.path
+        } catch {
+            errorMessage = "Create folder failed: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Command dispatch
+
+    /// Handle pane-level commands dispatched from the global key monitor.
+    /// App-level commands (copy/move/newFolder/rename/trash) are handled in ContentView.
+    func dispatch(_ command: PaneCommand) {
+        switch command {
+        case .selectAll:         selectAll()
+        case .invertSelection:   invertSelection()
+        case .selectByExtension: selectByExtension()
+        case .navigateUp:        Task { await goUp() }
+        case .goBack:            Task { await goBack() }
+        case .goForward:         Task { await goForward() }
+        case .openSelected:      openSelected()
+        case .quickLook:         quickLookSelected()
+        case .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash:
+            break   // handled by ContentView
+        }
     }
 
     func quickLookSelected() {
