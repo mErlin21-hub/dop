@@ -6,6 +6,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Ensure the app behaves like a normal foreground macOS app when launched from terminal.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // Set the Dock / ⌘-Tab icon (no .app bundle required).
+        Task { @MainActor in
+            NSApp.applicationIconImage = AppIconRenderer.makeNSImage(size: 512)
+        }
     }
 }
 

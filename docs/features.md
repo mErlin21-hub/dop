@@ -1,5 +1,12 @@
 # Built Features (Current)
 
+## App Icon
+
+Custom "Two Panes" icon rendered at runtime via Core Graphics — no `.app` bundle
+or asset catalogue needed. Shown in Dock and ⌘-Tab switcher automatically.
+Design: two white file-list panels on a deep-indigo → vivid-blue squircle
+gradient, with a bidirectional transfer arrow between them.
+
 ## Path Bar Autocomplete
 
 - Typing any absolute path in the address bar shows a floating dropdown of
