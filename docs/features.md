@@ -17,9 +17,14 @@ Each pane now has an independent tab bar above the file list.
 - Each tab maintains its own navigation history, selection, sort, and filter state.
 - The tab bar shows the last path component of each tab's current directory; a × close button appears when there are multiple tabs.
 
-## Favorites Sidebar (⌘B)
+## Favorites Sidebar (⌘B / View menu)
 
 A collapsible 180 pt sidebar on the left edge of the window.
+
+- **View > Show/Hide Favorites Sidebar** (⌘B) is the primary toggle; the toolbar
+  `sidebar.left` button does the same.
+- Preference is persisted via `@AppStorage("settings.showFavorites")` so the
+  sidebar remembers its open/closed state across launches.
 
 - **⌘B** or the toolbar sidebar button toggles the panel with animation.
 - **+** in the sidebar header bookmarks the active pane's current folder.

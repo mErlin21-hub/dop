@@ -13,7 +13,7 @@ struct ContentView: View {
     @StateObject private var leftTabs: TabbedPane
     @StateObject private var rightTabs: TabbedPane
 
-    @State private var showFavorites: Bool = true
+    @AppStorage("settings.showFavorites") private var showFavorites: Bool = true
 
     @State private var progress: CopyProgress?
     @State private var copyTask: Task<Void, Never>?
@@ -511,13 +511,6 @@ struct ContentView: View {
                     return nil
                 }
                 return event
-            }
-
-            // ⌘B: toggle favorites sidebar
-            if event.keyCode == 11,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
-                withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
-                return nil
             }
 
             // ⌘1–9: switch tabs

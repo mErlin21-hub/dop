@@ -23,6 +23,9 @@ struct DOpusApp: App {
             ContentView()
         }
         .commands {
+            CommandMenu("View") {
+                SidebarToggleCommand()
+            }
             CommandGroup(replacing: .help) {
                 Button("DOpus Help") {
                     openWindow(id: "dopus-help")
@@ -39,5 +42,16 @@ struct DOpusApp: App {
         Settings {
             SettingsView()
         }
+    }
+}
+
+private struct SidebarToggleCommand: View {
+    @AppStorage("settings.showFavorites") private var showFavorites: Bool = true
+
+    var body: some View {
+        Button(showFavorites ? "Hide Favorites Sidebar" : "Show Favorites Sidebar") {
+            withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
+        }
+        .keyboardShortcut("b", modifiers: .command)
     }
 }
