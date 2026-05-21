@@ -10,6 +10,15 @@ final class PaneViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    // Sort & filter (persisted per pane, survive navigation)
+    @Published var quickFilter: String = ""
+    @Published var sortColumn: SortColumn = .name
+    @Published var sortAscending: Bool = true
+
+    // Inline rename
+    @Published var renamingID: String? = nil
+    @Published var renameText: String = ""
+
     private var previousSelectionSnapshot: Set<String> = []
 
     private let fileSystem: FileSystemActor
@@ -106,6 +115,53 @@ final class PaneViewModel: ObservableObject {
 
     func clearPathSuggestions() {
         pathSuggestions = []
+    }
+
+    // MARK: - Filtered + sorted view of entries
+
+    var displayedEntries: [FileEntry] {
+        let filtered: [FileEntry]
+        let q = quickFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            filtered = entries
+        } else {
+            filtered = entries.filter {
+                $0.name.localizedCaseInsensitiveContains(q) ||
+                $0.kindText.localizedCaseInsensitiveContains(q)
+            }
+        }
+        return filtered.sorted { lhs, rhs in
+            let result: Bool
+            switch sortColumn {
+            case .name:     result = lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .kind:     result = lhs.kindText.localizedCaseInsensitiveCompare(rhs.kindText) == .orderedAscending
+            case .size:     result = lhs.size < rhs.size
+            case .modified: result = (lhs.modificationDate ?? .distantPast) < (rhs.modificationDate ?? .distantPast)
+            }
+            return sortAscending ? result : !result
+        }
+    }
+
+    // MARK: - Inline rename
+
+    func startInlineRename(_ entry: FileEntry) {
+        renamingID = entry.id
+        renameText = entry.name
+    }
+
+    func cancelInlineRename() {
+        renamingID = nil
+        renameText = ""
+    }
+
+    func commitInlineRename() async {
+        guard let id = renamingID,
+              let entry = entries.first(where: { $0.id == id }) else {
+            cancelInlineRename(); return
+        }
+        let name = renameText
+        cancelInlineRename()
+        await rename(entry, to: name)
     }
 
     func navigate(to url: URL, addToHistory: Bool = true) async {

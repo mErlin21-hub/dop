@@ -7,7 +7,140 @@ or asset catalogue needed. Shown in Dock and ⌘-Tab switcher automatically.
 Design: two white file-list panels on a deep-indigo → vivid-blue squircle
 gradient, with a bidirectional transfer arrow between them.
 
+## Tabs per Pane (⌘T / ⌘W / ⌘1–9)
+
+Each pane now has an independent tab bar above the file list.
+
+- **⌘T** opens a new tab in the active pane at the current directory.
+- **⌘W** closes the active tab (if more than one is open; otherwise lets the system close the window).
+- **⌘1–9** switch to tab number *n* in the active pane.
+- Each tab maintains its own navigation history, selection, sort, and filter state.
+- The tab bar shows the last path component of each tab's current directory; a × close button appears when there are multiple tabs.
+
+## Favorites Sidebar (⌘B)
+
+A collapsible 180 pt sidebar on the left edge of the window.
+
+- **⌘B** or the toolbar sidebar button toggles the panel with animation.
+- **+** in the sidebar header bookmarks the active pane's current folder.
+- Right-clicking any favourite shows a contextual **Remove from Favorites** option.
+- Clicking a favourite navigates the active pane to that path.
+- Drag-to-reorder favourites within the list.
+- Context menu on directory rows in the file list includes **Add to Favorites**.
+- Favourites are persisted in `UserDefaults` key `settings.favorites`.
+
+## Inline Rename (F2)
+
+Pressing **F2** (or selecting **Rename** from the row context menu) replaces the
+selected row's name cell with a `TextField` pre-filled with the current name.
+
+- Press **Enter** to commit (calls `PaneViewModel.commitInlineRename()`).
+- Press **Esc** to cancel with no changes.
+- The field gains focus automatically when it appears.
+- The NSEvent key monitor delegates to inline rename when a text field is focused,
+  so Enter/Esc are never swallowed by the global shortcut dispatcher.
+
+## Sort & Filter State Persistence
+
+Quick-filter text, sort column, and sort direction are now stored on
+`PaneViewModel` (`@Published var quickFilter`, `sortColumn`, `sortAscending`)
+instead of local `@State` in `FileListPaneView`.
+
+- State survives in-pane navigation (go back/forward/up does not reset filter).
+- Tab switching retains each tab's individual sort/filter state independently.
+- `PaneViewModel.displayedEntries` provides the filtered + sorted array.
+
+## .app Bundle (make bundle)
+
+A `Makefile` at the repo root assembles a minimal `.app` bundle from the
+release binary.
+
+```
+make bundle   # swift build -c release → DOpus.app/Contents/MacOS/DOpus
+make release  # swift build -c release (binary only)
+make debug    # swift build (debug)
+make run      # ./scripts/run-app.sh (existing dev launcher)
+make clean    # rm -rf .build DOpus.app
+```
+
+`scripts/Info.plist` supplies the bundle metadata
+(`CFBundleIdentifier = com.rvandlik.dopus`, LSMinimumSystemVersion 14.0, etc.).
+
 ## Path Bar Autocomplete
+
+- Typing any absolute path in the address bar shows a floating dropdown of
+  matching filesystem entries (case-insensitive, hidden files included).
+- Directories get a trailing `/` — selecting one refreshes the list for that
+  level so you can keep drilling down without pressing Enter.
+- Selecting a file entry navigates to it immediately.
+- **Keyboard**: ↓/↑ navigate the list; Enter confirms the highlighted item; Esc
+  dismisses the dropdown.
+
+## In-App Help (⌘⇧/)
+
+- Help window opened via Help menu or ⌘⇧/.
+- Sidebar with five sections: Getting Started, Keyboard Shortcuts, Navigation,
+  File Operations, Transfers & Conflicts.
+- **Keyboard Shortcuts section is fully dynamic** — reads from KeyBindingsStore
+  live, so custom bindings appear immediately without restarting or reopening.
+- Navigation, File Operations, and Transfers sections also inline the user's
+  current binding for each relevant command.
+
+## Keyboard Shortcuts (Customisable)
+
+All shortcuts are customisable in Settings → Shortcuts. Click **Record** next to
+any command, press the desired key combination, and it persists to UserDefaults.
+**Reset** restores a single command; **Reset All** restores all defaults.
+
+Default bindings:
+
+| Key | Action |
+|-----|--------|
+| F2 | Rename selected item (inline) |
+| F5 | Copy to other pane |
+| F6 | Move to other pane |
+| F7 | New Folder |
+| ⌫  | Move to Trash |
+| ↩  | Open selected (file → default app; folder → navigate) |
+| Space | Quick Look |
+| ⌘↑ | Navigate Up |
+| ⌘\[ | Go Back |
+| ⌘\] | Go Forward |
+| ⌘T | New Tab (hardcoded) |
+| ⌘W | Close Tab / window (hardcoded) |
+| ⌘B | Toggle Favorites sidebar (hardcoded) |
+| ⌘1–9 | Switch to tab N (hardcoded) |
+| Tab | Toggle active pane (hardcoded, not reassignable) |
+
+Selection commands (no default binding — assign in Settings if desired):
+- Select All, Invert Selection, Select by Extension
+
+## File Browsing
+
+- Dual-pane layout with independent path/navigation state.
+- Per-pane back, forward, and up navigation.
+- Double-click directory open.
+- Folder picker to set pane path.
+
+## File List UX
+
+- Table columns: Name, Kind, Size, Modified.
+- Quick filter by name/kind.
+- Sort controls and direction toggle.
+- Per-pane folder/file/bytes summary and selected-size summary.
+- Double-click folder open respects the macOS system double-click interval.
+- Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.
+- File rows include Quick Look action.
+- Drag rows out of the app as file URLs.
+- Drop files/folders into a pane to copy into that pane path.
+- Context menu now includes Finder-like actions: Copy item reference, Duplicate, and Compress.
+
+## Active Pane Model
+
+- One pane is marked Active with visual emphasis.
+- Tab toggles active pane.
+- Transfer operations execute from Active pane to the other pane.
+- Space key on active pane opens Quick Look for the selected item.
 
 - Typing any absolute path in the address bar shows a floating dropdown of
   matching filesystem entries (case-insensitive, hidden files included).

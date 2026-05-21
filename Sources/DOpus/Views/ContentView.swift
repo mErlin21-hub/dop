@@ -10,8 +10,10 @@ struct ContentView: View {
 
     private let fileSystem: FileSystemActor
 
-    @StateObject private var leftPane: PaneViewModel
-    @StateObject private var rightPane: PaneViewModel
+    @StateObject private var leftTabs: TabbedPane
+    @StateObject private var rightTabs: TabbedPane
+
+    @State private var showFavorites: Bool = true
 
     @State private var progress: CopyProgress?
     @State private var copyTask: Task<Void, Never>?
@@ -34,33 +36,49 @@ struct ContentView: View {
     init() {
         let fs = FileSystemActor()
         self.fileSystem = fs
-        _leftPane = StateObject(wrappedValue: PaneViewModel(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
-        _rightPane = StateObject(wrappedValue: PaneViewModel(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
+        _leftTabs = StateObject(wrappedValue: TabbedPane(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
+        _rightTabs = StateObject(wrappedValue: TabbedPane(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
     }
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                FileListPaneView(
-                    title: "Left Pane",
-                    viewModel: leftPane,
-                    isActive: activePane == .left,
-                    onActivate: { activePane = .left },
-                    onDropProviders: { providers in
-                        handleDrop(providers: providers, to: .left)
+            HStack(alignment: .top, spacing: 0) {
+                if showFavorites {
+                    FavoritesSidebarView(
+                        onNavigate: { path in
+                            Task { await activeSelectedPane.navigate(to: URL(fileURLWithPath: path)) }
+                        },
+                        activePath: activeSelectedPane.pathText
+                    )
+                    Divider()
+                }
+
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 0) {
+                        TabBarView(tabs: leftTabs)
+                        FileListPaneView(
+                            title: "",
+                            viewModel: leftTabs.active,
+                            isActive: activePane == .left,
+                            onActivate: { activePane = .left },
+                            onDropProviders: { providers in handleDrop(providers: providers, to: .left) }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                FileListPaneView(
-                    title: "Right Pane",
-                    viewModel: rightPane,
-                    isActive: activePane == .right,
-                    onActivate: { activePane = .right },
-                    onDropProviders: { providers in
-                        handleDrop(providers: providers, to: .right)
+                    VStack(spacing: 0) {
+                        TabBarView(tabs: rightTabs)
+                        FileListPaneView(
+                            title: "",
+                            viewModel: rightTabs.active,
+                            isActive: activePane == .right,
+                            onActivate: { activePane = .right },
+                            onDropProviders: { providers in handleDrop(providers: providers, to: .right) }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -147,8 +165,8 @@ struct ContentView: View {
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured
             }
-            await leftPane.load()
-            await rightPane.load()
+            await leftTabs.active.load()
+            await rightTabs.active.load()
             systemStats.start()
             if DebugRuntime.enabled {
                 await configureDebugBridge()
@@ -167,11 +185,11 @@ struct ContentView: View {
                 selectedConflictPolicy = policy
             }
         }
-        .onChange(of: leftPane.selectedIDs) { _, _ in
-            leftPane.logSelectionIfChanged(label: "left")
+        .onChange(of: leftTabs.active.selectedIDs) { _, _ in
+            leftTabs.active.logSelectionIfChanged(label: "left")
         }
-        .onChange(of: rightPane.selectedIDs) { _, _ in
-            rightPane.logSelectionIfChanged(label: "right")
+        .onChange(of: rightTabs.active.selectedIDs) { _, _ in
+            rightTabs.active.logSelectionIfChanged(label: "right")
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
@@ -192,6 +210,16 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 4)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .help("Toggle Favorites Sidebar (⌘B)")
+            }
+        }
     }
 
     private func startTransfer(mode: TransferMode) {
@@ -261,8 +289,8 @@ struct ContentView: View {
                         ]
                     )
                 }
-                await leftPane.load()
-                await rightPane.load()
+                await leftTabs.active.load()
+                await rightTabs.active.load()
                 operationLog.append("Completed: \(mode.label.lowercased()) finished")
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "completed")
             } catch is CancellationError {
@@ -289,10 +317,10 @@ struct ContentView: View {
             stateProvider: {
                 let logPath = await DebugEventLogger.shared.logPath()
                 return [
-                    "leftPath": self.leftPane.currentURL.path,
-                    "rightPath": self.rightPane.currentURL.path,
-                    "leftSelected": String(self.leftPane.selectedIDs.count),
-                    "rightSelected": String(self.rightPane.selectedIDs.count),
+                    "leftPath": self.leftTabs.active.currentURL.path,
+                    "rightPath": self.rightTabs.active.currentURL.path,
+                    "leftSelected": String(self.leftTabs.active.selectedIDs.count),
+                    "rightSelected": String(self.rightTabs.active.selectedIDs.count),
                     "activePane": self.activePane.rawValue,
                     "copyRunning": self.copyTask == nil ? "false" : "true",
                     "conflictPolicy": self.selectedConflictPolicy.rawValue,
@@ -308,12 +336,12 @@ struct ContentView: View {
                     let url = URL(fileURLWithPath: path)
                     if pane.lowercased() == "left" {
                         self.activePane = .left
-                        Task { await self.leftPane.navigate(to: url) }
+                        Task { await self.leftTabs.active.navigate(to: url) }
                         return "ok: left pane navigating"
                     }
                     if pane.lowercased() == "right" {
                         self.activePane = .right
-                        Task { await self.rightPane.navigate(to: url) }
+                        Task { await self.rightTabs.active.navigate(to: url) }
                         return "ok: right pane navigating"
                     }
                     return "unknown pane: \(pane)"
@@ -345,13 +373,13 @@ struct ContentView: View {
                     let selectedNames = Set(names.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                     if pane.lowercased() == "left" {
                         self.activePane = .left
-                        self.leftPane.selectedIDs = Set(self.leftPane.entries.filter { selectedNames.contains($0.name) }.map(\.id))
-                        return "ok: selected \(self.leftPane.selectedIDs.count) item(s) in left pane"
+                        self.leftTabs.active.selectedIDs = Set(self.leftTabs.active.entries.filter { selectedNames.contains($0.name) }.map(\.id))
+                        return "ok: selected \(self.leftTabs.active.selectedIDs.count) item(s) in left pane"
                     }
                     if pane.lowercased() == "right" {
                         self.activePane = .right
-                        self.rightPane.selectedIDs = Set(self.rightPane.entries.filter { selectedNames.contains($0.name) }.map(\.id))
-                        return "ok: selected \(self.rightPane.selectedIDs.count) item(s) in right pane"
+                        self.rightTabs.active.selectedIDs = Set(self.rightTabs.active.entries.filter { selectedNames.contains($0.name) }.map(\.id))
+                        return "ok: selected \(self.rightTabs.active.selectedIDs.count) item(s) in right pane"
                     }
                     return "unknown pane: \(pane)"
 
@@ -367,11 +395,15 @@ struct ContentView: View {
     }
 
     private var activeSelectedPane: PaneViewModel {
-        activePane == .left ? leftPane : rightPane
+        activePane == .left ? leftTabs.active : rightTabs.active
     }
 
     private var inactiveSelectedPane: PaneViewModel {
-        activePane == .left ? rightPane : leftPane
+        activePane == .left ? rightTabs.active : leftTabs.active
+    }
+
+    private var activeTabs: TabbedPane {
+        activePane == .left ? leftTabs : rightTabs
     }
 
     private func directionalPanes() -> (PaneViewModel, PaneViewModel) {
@@ -423,7 +455,7 @@ struct ContentView: View {
         progress = nil
         operationLog.removeAll(keepingCapacity: true)
 
-        let destination = destinationPane == .left ? leftPane.currentURL : rightPane.currentURL
+        let destination = destinationPane == .left ? leftTabs.active.currentURL : rightTabs.active.currentURL
         let conflictURLs = await fileSystem.conflicts(uniqueURLs, in: destination)
         let conflicts = conflictURLs.count
 
@@ -464,6 +496,38 @@ struct ContentView: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if isTextInputFocused() { return event }
 
+            // ⌘T: new tab in active pane
+            if event.keyCode == 17,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+                activeTabs.newTab()
+                return nil
+            }
+
+            // ⌘W: close tab (if multi-tab), else let system close window
+            if event.keyCode == 13,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+                if activeTabs.tabs.count > 1 {
+                    activeTabs.closeTab(at: activeTabs.activeTabIndex)
+                    return nil
+                }
+                return event
+            }
+
+            // ⌘B: toggle favorites sidebar
+            if event.keyCode == 11,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+                withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
+                return nil
+            }
+
+            // ⌘1–9: switch tabs
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               let char = event.characters, char.count == 1,
+               let digit = char.first?.wholeNumberValue, (1...9).contains(digit) {
+                activeTabs.switchToTab(digit - 1)
+                return nil
+            }
+
             // Tab (no modifier): toggle active pane — hardcoded, not in the command store.
             if event.keyCode == 48,
                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
@@ -482,7 +546,9 @@ struct ContentView: View {
             case .newFolder:
                 promptNewFolderInActivePane()
             case .rename:
-                if let entry = activeSelectedPane.selectedEntry { promptRenameInActivePane(entry) }
+                if let entry = activeSelectedPane.selectedEntry {
+                    activeSelectedPane.startInlineRename(entry)
+                }
             case .moveToTrash:
                 if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
             default:

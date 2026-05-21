@@ -1,23 +1,12 @@
 import SwiftUI
 import AppKit
 
-struct FileListPaneView: View {
-    private enum SortColumn: String, CaseIterable {
-        case name = "Name"
-        case kind = "Kind"
-        case size = "Size"
-        case modified = "Modified"
-    }
-
-    let title: String
+struct FileListPaneView: View {    let title: String
     @ObservedObject var viewModel: PaneViewModel
     let isActive: Bool
     let onActivate: () -> Void
     let onDropProviders: ([NSItemProvider]) -> Bool
 
-    @State private var quickFilter: String = ""
-    @State private var sortColumn: SortColumn = .name
-    @State private var sortAscending: Bool = true
     @State private var lastSelectedID: String?
     @FocusState private var pathFocused: Bool
     @State private var suggestionIndex: Int = -1
@@ -25,45 +14,20 @@ struct FileListPaneView: View {
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 
-    private var displayedEntries: [FileEntry] {
-        let filtered: [FileEntry]
-        if quickFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            filtered = viewModel.entries
-        } else {
-            filtered = viewModel.entries.filter {
-                $0.name.localizedCaseInsensitiveContains(quickFilter) ||
-                $0.kindText.localizedCaseInsensitiveContains(quickFilter)
-            }
-        }
-
-        return filtered.sorted { lhs, rhs in
-            let result: Bool
-            switch sortColumn {
-            case .name:
-                result = lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            case .kind:
-                result = lhs.kindText.localizedCaseInsensitiveCompare(rhs.kindText) == .orderedAscending
-            case .size:
-                result = lhs.size < rhs.size
-            case .modified:
-                result = (lhs.modificationDate ?? .distantPast) < (rhs.modificationDate ?? .distantPast)
-            }
-            return sortAscending ? result : !result
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.headline)
-                if isActive {
-                    Text("Active")
-                        .font(.caption2)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.2))
-                        .clipShape(Capsule())
+            if !title.isEmpty {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.headline)
+                    if isActive {
+                        Text("Active")
+                            .font(.caption2)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.2))
+                            .clipShape(Capsule())
+                    }
                 }
             }
 
@@ -171,10 +135,10 @@ struct FileListPaneView: View {
             .zIndex(1)
 
             HStack(spacing: 8) {
-                TextField("Quick filter", text: $quickFilter)
+                TextField("Quick filter", text: $viewModel.quickFilter)
                     .textFieldStyle(.roundedBorder)
 
-                Picker("Sort", selection: $sortColumn) {
+                Picker("Sort", selection: $viewModel.sortColumn) {
                     ForEach(SortColumn.allCases, id: \.self) { column in
                         Text(column.rawValue).tag(column)
                     }
@@ -183,11 +147,11 @@ struct FileListPaneView: View {
                 .frame(width: 110)
 
                 Button {
-                    sortAscending.toggle()
+                    viewModel.sortAscending.toggle()
                 } label: {
-                    Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
+                    Image(systemName: viewModel.sortAscending ? "arrow.up" : "arrow.down")
                 }
-                .help(sortAscending ? "Ascending" : "Descending")
+                .help(viewModel.sortAscending ? "Ascending" : "Descending")
 
                 Spacer()
 
@@ -208,7 +172,7 @@ struct FileListPaneView: View {
                     .foregroundStyle(.red)
             }
 
-            Table(displayedEntries, selection: $viewModel.selectedIDs) {
+            Table(viewModel.displayedEntries, selection: $viewModel.selectedIDs) {
                 TableColumn("") { entry in
                     Image(systemName: "line.3.horizontal")
                         .foregroundStyle(.tertiary)
@@ -220,67 +184,67 @@ struct FileListPaneView: View {
                 .width(min: 20, ideal: 24, max: 28)
 
                 TableColumn("Name") { entry in
-                    let row = HStack(spacing: 6) {
-                        Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
-                            .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
-                        Text(entry.name)
-                            .lineLimit(1)
-                    }
-                    .contextMenu {
-                        if entry.isDirectory {
-                            Button("Open Folder") {
-                                open(entry)
-                            }
+                    Group {
+                        if entry.id == viewModel.renamingID {
+                            InlineRenameField(viewModel: viewModel)
                         } else {
-                            Button("Open") {
-                                open(entry)
+                            HStack(spacing: 6) {
+                                Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
+                                    .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
+                                Text(entry.name)
+                                    .lineLimit(1)
                             }
+                            .contextMenu {
+                                if entry.isDirectory {
+                                    Button("Open Folder") { open(entry) }
+                                    Button("Add to Favorites") {
+                                        FavoritesStore.shared.add(path: entry.url.path)
+                                    }
+                                } else {
+                                    Button("Open") { open(entry) }
+                                    Button("Quick Look") { quickLook(entry) }
+                                }
 
-                            Button("Quick Look") {
-                                quickLook(entry)
+                                Button("Open in Finder") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+                                }
+
+                                Divider()
+
+                                Button("Copy") {
+                                    let pasteboard = NSPasteboard.general
+                                    pasteboard.clearContents()
+                                    pasteboard.writeObjects([entry.url as NSURL])
+                                }
+
+                                Button("Duplicate") {
+                                    Task { await viewModel.duplicate(entry) }
+                                }
+
+                                Button("Compress \"\(entry.name)\"") {
+                                    Task { await viewModel.compress(entry) }
+                                }
+
+                                Divider()
+
+                                Button("Rename") {
+                                    viewModel.startInlineRename(entry)
+                                }
+
+                                Button("Move to Trash") {
+                                    moveToTrash(entry)
+                                }
+
+                                Divider()
+
+                                Button("Copy Path") {
+                                    let pasteboard = NSPasteboard.general
+                                    pasteboard.clearContents()
+                                    pasteboard.setString(entry.url.path, forType: .string)
+                                }
                             }
-                        }
-
-                        Button("Open in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([entry.url])
-                        }
-
-                        Divider()
-
-                        Button("Copy") {
-                            let pasteboard = NSPasteboard.general
-                            pasteboard.clearContents()
-                            pasteboard.writeObjects([entry.url as NSURL])
-                        }
-
-                        Button("Duplicate") {
-                            Task { await viewModel.duplicate(entry) }
-                        }
-
-                        Button("Compress \"\(entry.name)\"") {
-                            Task { await viewModel.compress(entry) }
-                        }
-
-                        Divider()
-
-                        Button("Rename…") {
-                            promptRename(entry)
-                        }
-
-                        Button("Move to Trash") {
-                            moveToTrash(entry)
-                        }
-
-                        Divider()
-
-                        Button("Copy Path") {
-                            let pasteboard = NSPasteboard.general
-                            pasteboard.clearContents()
-                            pasteboard.setString(entry.url.path, forType: .string)
                         }
                     }
-
-                    row
                 }
                 .width(min: 180, ideal: 320)
 
@@ -312,7 +276,7 @@ struct FileListPaneView: View {
                     }
                     return
                 }
-                let name = displayedEntries.first(where: { $0.id == selectedID })?.name ?? selectedID
+                let name = viewModel.displayedEntries.first(where: { $0.id == selectedID })?.name ?? selectedID
                 Task {
                     await DebugEventLogger.shared.log(
                         category: "pane",
@@ -333,7 +297,7 @@ struct FileListPaneView: View {
                         onActivate()
                     }
                 Spacer()
-                Text("\(displayedEntries.count)/\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
+                Text("\(viewModel.displayedEntries.count)/\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -367,7 +331,7 @@ struct FileListPaneView: View {
 
     private var selectedDirectoryEntry: FileEntry? {
         guard let id = viewModel.selectedIDs.first,
-              let entry = displayedEntries.first(where: { $0.id == id }),
+              let entry = viewModel.displayedEntries.first(where: { $0.id == id }),
               entry.isDirectory else {
             return nil
         }
@@ -375,7 +339,7 @@ struct FileListPaneView: View {
     }
 
     private var selectedNamesSummary: String {
-        let names = displayedEntries
+        let names = viewModel.displayedEntries
             .filter { viewModel.selectedIDs.contains($0.id) }
             .map(\.name)
 
@@ -445,6 +409,24 @@ struct FileListPaneView: View {
             viewModel.clearPathSuggestions()
             Task { await viewModel.navigateToCurrentPathField() }
         }
+    }
+}
+
+// MARK: - Inline rename field
+
+private struct InlineRenameField: View {
+    @ObservedObject var viewModel: PaneViewModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $viewModel.renameText)
+            .focused($focused)
+            .onSubmit { Task { await viewModel.commitInlineRename() } }
+            .onKeyPress(.escape) {
+                viewModel.cancelInlineRename()
+                return .handled
+            }
+            .onAppear { focused = true }
     }
 }
 

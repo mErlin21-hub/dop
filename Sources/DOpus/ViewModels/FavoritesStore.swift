@@ -1,0 +1,53 @@
+import Foundation
+
+struct Favorite: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var path: String
+}
+
+@MainActor
+final class FavoritesStore: ObservableObject {
+    static let shared = FavoritesStore()
+
+    @Published private(set) var favorites: [Favorite] = []
+
+    private let udKey = "settings.favorites"
+
+    private init() { load() }
+
+    func add(path: String) {
+        guard !favorites.contains(where: { $0.path == path }) else { return }
+        let raw = URL(fileURLWithPath: path).lastPathComponent
+        let name = raw.isEmpty ? path : raw
+        favorites.append(Favorite(name: name, path: path))
+        save()
+    }
+
+    func remove(id: UUID) {
+        favorites.removeAll { $0.id == id }
+        save()
+    }
+
+    func rename(id: UUID, to newName: String) {
+        guard let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
+        favorites[idx].name = newName
+        save()
+    }
+
+    func move(fromOffsets: IndexSet, toOffset: Int) {
+        favorites.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        save()
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(favorites) else { return }
+        UserDefaults.standard.set(data, forKey: udKey)
+    }
+
+    private func load() {
+        guard let data = UserDefaults.standard.data(forKey: udKey),
+              let loaded = try? JSONDecoder().decode([Favorite].self, from: data) else { return }
+        favorites = loaded
+    }
+}
