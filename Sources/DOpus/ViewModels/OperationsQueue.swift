@@ -7,6 +7,7 @@ import Foundation
     @Published private(set) var operations: [FileOperation] = []
 
     private var tasks: [UUID: Task<Void, Never>] = [:]
+    private var autoDismissTasks: [UUID: Task<Void, Never>] = [:]
 
     // MARK: - Computed helpers
 
@@ -36,7 +37,18 @@ import Foundation
 
     func update(id: UUID, _ transform: (inout FileOperation) -> Void) {
         guard let idx = operations.firstIndex(where: { $0.id == id }) else { return }
+        let wasTerminal = operations[idx].state.isTerminal
         transform(&operations[idx])
+        if !wasTerminal && operations[idx].state.isTerminal {
+            scheduleAutoDismiss(id: id)
+        }
+    }
+
+    private func scheduleAutoDismiss(id: UUID, after seconds: Double = 3.0) {
+        autoDismissTasks[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            self?.dismiss(id: id)
+        }
     }
 
     func cancel(id: UUID) {
@@ -46,16 +58,23 @@ import Foundation
             $0.state = .cancelled
             $0.completedAt = Date()
         }
+        // update() triggers scheduleAutoDismiss for the cancelled op
     }
 
     func dismiss(id: UUID) {
+        autoDismissTasks[id]?.cancel()
+        autoDismissTasks.removeValue(forKey: id)
         operations.removeAll { $0.id == id }
         tasks.removeValue(forKey: id)
     }
 
     func dismissDone() {
         let done = operations.filter { $0.state.isTerminal }.map(\.id)
+        done.forEach {
+            autoDismissTasks[$0]?.cancel()
+            autoDismissTasks.removeValue(forKey: $0)
+            tasks.removeValue(forKey: $0)
+        }
         operations.removeAll { done.contains($0.id) }
-        done.forEach { tasks.removeValue(forKey: $0) }
     }
 }

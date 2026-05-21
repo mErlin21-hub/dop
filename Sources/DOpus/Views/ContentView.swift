@@ -127,6 +127,9 @@ struct ContentView: View {
         .onAppear {
             installKeyMonitorIfNeeded()
         }
+        .onChange(of: opsQueue.isEmpty) { _, isEmpty in
+            if isEmpty { drawerExpanded = false }
+        }
         .onChange(of: defaultConflictPolicy) { _, newValue in
             if let policy = ConflictPolicy(rawValue: newValue) {
                 selectedConflictPolicy = policy
