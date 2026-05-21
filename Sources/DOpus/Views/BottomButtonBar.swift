@@ -6,6 +6,8 @@ import AppKit
 struct BottomButtonBar: View {
     let onTrigger: (PaneCommand) -> Void
 
+    @AppStorage("settings.buttonBarRows") private var rowCount: Int = 4
+
     typealias Slot = (fKey: Int, label: String, command: PaneCommand?)
 
     static let defaultRows: [[Slot]] = [
@@ -33,7 +35,7 @@ struct BottomButtonBar: View {
 
     var body: some View {
         VStack(spacing: 1) {
-            ForEach(Array(Self.defaultRows.enumerated()), id: \.offset) { rowIdx, row in
+            ForEach(Array(Self.defaultRows.prefix(max(1, rowCount)).enumerated()), id: \.offset) { rowIdx, row in
                 HStack(spacing: 1) {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, slot in
                         FnKeyButton(fKey: slot.fKey, label: slot.label, hasAction: slot.command != nil) {

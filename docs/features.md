@@ -266,3 +266,5 @@ Selection commands (no default binding — assign in Settings if desired):
 > Button bar is positioned above the CPU/memory status row.
 
 - Button bar expanded to 4 rows; rows 2–4 are blank and configurable.
+
+- Button bar row count is configurable in Settings → Appearance (1–4 rows, persisted).

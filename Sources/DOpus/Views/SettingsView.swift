@@ -39,6 +39,7 @@ struct SettingsView: View {
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
     @AppStorage("settings.enableDebugOnLaunch") private var enableDebugOnLaunch = false
+    @AppStorage("settings.buttonBarRows") private var buttonBarRows: Int = 4
 
     var body: some View {
         HStack(spacing: 0) {
@@ -105,9 +106,18 @@ struct SettingsView: View {
             Text("Appearance")
                 .font(.title2.weight(.semibold))
 
-            Text("Appearance options will be added here (themes, density, typography scale).")
+            Form {
+                Stepper(
+                    "Button bar rows: \(buttonBarRows)",
+                    value: $buttonBarRows,
+                    in: 1...4
+                )
+            }
+            .formStyle(.grouped)
+
+            Text("Appearance options (themes, density, typography scale) will be added here.")
                 .foregroundStyle(.secondary)
-                .font(.body)
+                .font(.caption)
         }
     }
 
