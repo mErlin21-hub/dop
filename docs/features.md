@@ -1,5 +1,15 @@
 # Built Features (Current)
 
+## In-App Help (⌘⇧/)
+
+- Help window opened via Help menu or ⌘⇧/.
+- Sidebar with five sections: Getting Started, Keyboard Shortcuts, Navigation,
+  File Operations, Transfers & Conflicts.
+- **Keyboard Shortcuts section is fully dynamic** — reads from KeyBindingsStore
+  live, so custom bindings appear immediately without restarting or reopening.
+- Navigation, File Operations, and Transfers sections also inline the user's
+  current binding for each relevant command.
+
 ## Keyboard Shortcuts (Customisable)
 
 All shortcuts are customisable in Settings → Shortcuts. Click **Record** next to

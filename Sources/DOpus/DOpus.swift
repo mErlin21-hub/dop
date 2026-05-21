@@ -12,11 +12,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct DOpusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         WindowGroup {
             ContentView()
         }
+        .commands {
+            CommandGroup(replacing: .help) {
+                Button("DOpus Help") {
+                    openWindow(id: "dopus-help")
+                }
+                .keyboardShortcut("/", modifiers: [.command, .shift])
+            }
+        }
+
+        Window("DOpus Help", id: "dopus-help") {
+            HelpView()
+        }
+        .defaultSize(width: 800, height: 560)
 
         Settings {
             SettingsView()
