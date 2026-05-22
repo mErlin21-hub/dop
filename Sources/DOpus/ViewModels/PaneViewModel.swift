@@ -29,6 +29,9 @@ final class PaneViewModel: ObservableObject {
     private var history: [URL]
     private var historyIndex: Int
 
+    private let watcher = WatcherActor()
+    private var reloadDebounceTask: Task<Void, Never>?
+
     init(initialPath: String, fileSystem: FileSystemActor, paneLabel: String = "") {
         self.paneLabel = paneLabel
 
@@ -124,20 +127,26 @@ final class PaneViewModel: ObservableObject {
         )
 
         do {
-            entries = try await fileSystem.listDirectory(currentURL)
+            let url = currentURL
+            entries = try await fileSystem.listDirectory(url)
             selectedIDs = []
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "load-success",
                 payload: [
-                    "path": currentURL.path,
+                    "path": url.path,
                     "items": String(entries.count)
                 ]
             )
+            // Start watching the directory for live updates.
+            await watcher.watch(url) { [weak self] in
+                Task { @MainActor [weak self] in self?.scheduleReload() }
+            }
         } catch {
             errorMessage = error.localizedDescription
             entries = []
             selectedIDs = []
+            await watcher.stop()
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "load-failure",
@@ -146,6 +155,16 @@ final class PaneViewModel: ObservableObject {
                     "error": error.localizedDescription
                 ]
             )
+        }
+    }
+
+    /// Debounced reload: coalesces rapid filesystem events into a single `load()` call.
+    private func scheduleReload() {
+        reloadDebounceTask?.cancel()
+        reloadDebounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await self?.load()
         }
     }
 
