@@ -22,18 +22,64 @@ final class PaneViewModel: ObservableObject {
     @Published var renameText: String = ""
 
     private var previousSelectionSnapshot: Set<String> = []
+    let paneLabel: String
 
     private let fileSystem: FileSystemActor
     private let fileManager = FileManager.default
     private var history: [URL]
     private var historyIndex: Int
 
-    init(initialPath: String, fileSystem: FileSystemActor) {
-        self.pathText = initialPath
+    init(initialPath: String, fileSystem: FileSystemActor, paneLabel: String = "") {
+        self.paneLabel = paneLabel
+
+        // Restore last visited path; fall back to initialPath if missing/deleted
+        let savedPath = paneLabel.isEmpty ? nil
+            : UserDefaults.standard.string(forKey: "pane.\(paneLabel).path")
+        let startPath: String
+        if let saved = savedPath, FileManager.default.fileExists(atPath: saved) {
+            startPath = saved
+        } else {
+            startPath = initialPath
+        }
+
+        self.pathText = startPath
         self.fileSystem = fileSystem
-        let startURL = URL(fileURLWithPath: initialPath).standardizedFileURL
+        let startURL = URL(fileURLWithPath: startPath).standardizedFileURL
         self.history = [startURL]
         self.historyIndex = 0
+
+        // Restore sort
+        if !paneLabel.isEmpty {
+            self.sortDescriptors = [Self.restoredDescriptor(paneLabel: paneLabel)]
+        }
+    }
+
+    // MARK: - Sort persistence
+
+    func saveSortState() {
+        guard !paneLabel.isEmpty, let first = sortDescriptors.first else { return }
+        let keyStr: String
+        switch first.keyPath {
+        case \FileEntry.kindText:                   keyStr = "kind"
+        case \FileEntry.size:                       keyStr = "size"
+        case \FileEntry.sortableModificationDate:   keyStr = "modified"
+        default:                                    keyStr = "name"
+        }
+        UserDefaults.standard.set(keyStr, forKey: "pane.\(paneLabel).sortKey")
+        UserDefaults.standard.set(first.order == .reverse ? "reverse" : "forward",
+                                  forKey: "pane.\(paneLabel).sortOrder")
+    }
+
+    private static func restoredDescriptor(paneLabel: String) -> KeyPathComparator<FileEntry> {
+        let key   = UserDefaults.standard.string(forKey: "pane.\(paneLabel).sortKey") ?? "name"
+        let order: SortOrder = UserDefaults.standard.string(forKey: "pane.\(paneLabel).sortOrder") == "reverse"
+            ? .reverse : .forward
+        switch key {
+        case "kind":     return KeyPathComparator(\.kindText, order: order)
+        case "size":     return KeyPathComparator(\.size, order: order)
+        case "modified": return KeyPathComparator(\.sortableModificationDate, order: order)
+        default:         return KeyPathComparator(\.name, order: order)
+        }
     }
 
     var currentURL: URL {
@@ -164,6 +210,9 @@ final class PaneViewModel: ObservableObject {
     func navigate(to url: URL, addToHistory: Bool = true) async {
         let normalized = url.standardizedFileURL
         pathText = normalized.path
+        if !paneLabel.isEmpty {
+            UserDefaults.standard.set(normalized.path, forKey: "pane.\(paneLabel).path")
+        }
 
         await DebugEventLogger.shared.log(
             category: "pane",

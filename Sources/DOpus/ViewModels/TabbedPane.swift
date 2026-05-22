@@ -8,17 +8,19 @@ final class TabbedPane: ObservableObject {
     @Published var activeTabIndex: Int = 0
 
     private let fileSystem: FileSystemActor
+    private let paneLabel: String
 
-    init(initialPath: String, fileSystem: FileSystemActor) {
+    init(initialPath: String, fileSystem: FileSystemActor, paneLabel: String = "") {
         self.fileSystem = fileSystem
-        self.tabs = [PaneViewModel(initialPath: initialPath, fileSystem: fileSystem)]
+        self.paneLabel = paneLabel
+        self.tabs = [PaneViewModel(initialPath: initialPath, fileSystem: fileSystem, paneLabel: paneLabel)]
     }
 
     var active: PaneViewModel { tabs[activeTabIndex] }
 
     func newTab(path: String? = nil) {
         let p = path ?? active.pathText
-        let vm = PaneViewModel(initialPath: p, fileSystem: fileSystem)
+        let vm = PaneViewModel(initialPath: p, fileSystem: fileSystem, paneLabel: paneLabel)
         tabs.append(vm)
         activeTabIndex = tabs.count - 1
         Task { await vm.load() }

@@ -254,6 +254,9 @@ struct FileListPaneView: View {    let title: String
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
+            .onChange(of: viewModel.sortDescriptors) { _, _ in
+                viewModel.saveSortState()
+            }
             .onChange(of: viewModel.selectedIDs) { _, newValue in
                 guard let selectedID = newValue.first else {
                     lastSelectedID = nil

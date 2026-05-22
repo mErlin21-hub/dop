@@ -1,12 +1,14 @@
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.1.5"
-    static let buildDate = "2026-05-21"
+    static let version   = "0.1.6"
+    static let buildDate = "2026-05-22"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     static let changes = """
         What's new in \(version):
+        • State persistence: pane paths and sort column/direction survive restarts
+        • Window size and position remembered across launches
         • About panel: app icon, version, build date, changelog
         • Folders-first sort option (Settings → General)
         • Copy/move now rejected when destination is inside source

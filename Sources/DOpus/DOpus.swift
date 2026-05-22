@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Set the Dock / ⌘-Tab icon (no .app bundle required).
         Task { @MainActor in
             NSApp.applicationIconImage = AppIconRenderer.makeNSImage(size: 512)
+            // Enable OS-level window frame autosave (size + position across launches).
+            NSApp.windows.first?.setFrameAutosaveName("DOpus.MainWindow")
         }
     }
 }

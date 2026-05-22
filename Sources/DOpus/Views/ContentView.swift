@@ -38,8 +38,9 @@ struct ContentView: View {
     init() {
         let fs = FileSystemActor()
         self.fileSystem = fs
-        _leftTabs = StateObject(wrappedValue: TabbedPane(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
-        _rightTabs = StateObject(wrappedValue: TabbedPane(initialPath: FileManager.default.homeDirectoryForCurrentUser.path, fileSystem: fs))
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        _leftTabs = StateObject(wrappedValue: TabbedPane(initialPath: home, fileSystem: fs, paneLabel: "left"))
+        _rightTabs = StateObject(wrappedValue: TabbedPane(initialPath: home, fileSystem: fs, paneLabel: "right"))
     }
 
     var body: some View {
