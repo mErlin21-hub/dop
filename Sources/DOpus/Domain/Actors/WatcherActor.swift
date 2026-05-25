@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Watches a single directory for filesystem changes using a vnode dispatch source.
 ///
@@ -16,17 +17,25 @@ actor WatcherActor {
     /// is deleted/renamed. Replaces any previous watch.
     func watch(_ url: URL, onChange: @Sendable @escaping () -> Void) {
         stopCurrent()
+        Logger.watcher.debug("watching \(url.path, privacy: .public)")
 
         // O_EVTONLY: open for events only — does not prevent the item from being deleted.
         let fd = open(url.path, O_EVTONLY)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else {
+            Logger.watcher.error("open(O_EVTONLY) failed for \(url.path, privacy: .public)")
+            return
+        }
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
             eventMask: [.write, .delete, .rename],
             queue: .global(qos: .utility)
         )
-        source.setEventHandler { onChange() }
+        let path = url.path
+        source.setEventHandler {
+            Logger.watcher.debug("change detected: \(path, privacy: .public)")
+            onChange()
+        }
         source.setCancelHandler { close(fd) }
         source.resume()
 
@@ -41,6 +50,8 @@ actor WatcherActor {
     // MARK: - Private
 
     private func stopCurrent() {
+        guard currentSource != nil else { return }
+        Logger.watcher.debug("stopped watch")
         currentSource?.cancel()
         currentSource = nil
     }

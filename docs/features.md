@@ -300,3 +300,24 @@ Syncs user preferences and favorites across machines via iCloud Drive. No Apple 
 - Synced: all 9 preference keys + favorites list.
 - Not synced: pane paths and sort orders (machine-specific state).
 - `FavoritesStore` reloads automatically when cloud settings arrive.
+
+## System Logging (os.Logger)
+
+All subsystems emit to the macOS system log under subsystem `com.rvandlik.dopus`.
+Watch live in Terminal:
+
+```
+log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level debug
+log stream --predicate 'subsystem == "com.rvandlik.dopus" AND category == "sync"' --level debug
+```
+
+| Category | Covers |
+|---|---|
+| `navigation` | Directory loads, back/forward, path changes |
+| `file-system` | Copy, move, delete, rename, mkdir |
+| `watcher` | FSEvents watch start/stop/change |
+| `sync` | iCloud settings import/export/skip |
+| `operations` | Queued/finished file operations |
+| `debug-bridge` | TCP debug server connections |
+
+All existing `DebugEventLogger` calls are automatically routed through `os.Logger` (debug level) regardless of `DOPUS_DEBUG` mode. The JSONL file at `/tmp/dopus-debug-events.jsonl` still requires `--debug` flag.

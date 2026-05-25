@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 // MARK: - Synced settings snapshot
 
@@ -88,6 +89,11 @@ final class SettingsSyncService {
     // MARK: - Public API
 
     func startSync() {
+        if cloudURL == nil {
+            Logger.sync.warning("iCloud Drive not available — settings sync disabled")
+        } else {
+            Logger.sync.info("starting iCloud settings sync")
+        }
         importFromCloudIfNewer()
         startWatchingCloudDir()
 
@@ -123,7 +129,12 @@ final class SettingsSyncService {
         } else {
             output = data
         }
-        try? output.write(to: url, options: .atomic)
+        do {
+            try output.write(to: url, options: .atomic)
+            Logger.sync.info("exported settings → \(url.lastPathComponent, privacy: .public)")
+        } catch {
+            Logger.sync.error("export failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // MARK: - Import
@@ -137,7 +148,12 @@ final class SettingsSyncService {
         let cloudMod  = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                             .contentModificationDate ?? .distantPast
         let lastImport = defaults.object(forKey: "_dopus.lastCloudImport") as? Date ?? .distantPast
-        guard cloudMod > lastImport else { return }
+        guard cloudMod > lastImport else {
+            Logger.sync.debug("skipped import — local settings are current")
+            return
+        }
+
+        Logger.sync.info("importing settings from cloud (modified \(cloudMod, privacy: .public))")
 
         isApplyingCloudChanges = true
         snapshot.applyToDefaults(defaults)
@@ -167,7 +183,11 @@ final class SettingsSyncService {
     private func startWatchingCloudDir() {
         guard let dir = cloudURL?.deletingLastPathComponent() else { return }
         let fd = open(dir.path, O_EVTONLY)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else {
+            Logger.sync.error("could not open iCloud dir for watching: \(dir.path, privacy: .public)")
+            return
+        }
+        Logger.sync.debug("watching iCloud dir: \(dir.path, privacy: .public)")
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -175,6 +195,7 @@ final class SettingsSyncService {
             queue: .main
         )
         source.setEventHandler { [weak self] in
+            Logger.sync.debug("iCloud dir changed — checking for updated settings")
             Task { @MainActor in self?.importFromCloudIfNewer() }
         }
         source.setCancelHandler { close(fd) }

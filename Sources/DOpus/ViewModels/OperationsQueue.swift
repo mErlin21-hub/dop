@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Central store for all in-flight and recently completed file/shell operations.
 /// ContentView creates one as @StateObject and passes it down to strip/drawer views.
@@ -28,6 +29,7 @@ import Foundation
     // MARK: - Mutation
 
     func add(_ op: FileOperation) {
+        Logger.operations.info("queued \(op.kind.label, privacy: .public): \(op.description, privacy: .public)")
         operations.append(op)
     }
 
@@ -40,6 +42,8 @@ import Foundation
         let wasTerminal = operations[idx].state.isTerminal
         transform(&operations[idx])
         if !wasTerminal && operations[idx].state.isTerminal {
+            let op = operations[idx]
+            Logger.operations.info("finished \(op.kind.label, privacy: .public) [\(op.state.label, privacy: .public)]: \(op.description, privacy: .public)")
             scheduleAutoDismiss(id: id)
         }
     }

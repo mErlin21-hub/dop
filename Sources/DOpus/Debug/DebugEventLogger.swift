@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 actor DebugEventLogger {
     static let shared = DebugEventLogger()
@@ -13,6 +14,13 @@ actor DebugEventLogger {
     }
 
     func log(category: String, action: String, payload: [String: String] = [:]) async {
+        // Always emit to the system log — visible in Console.app and `log stream`
+        // regardless of DebugRuntime. Dynamic strings are marked .public so they
+        // appear unredacted in development builds.
+        let payloadStr = payload.isEmpty ? "" : " " + payload.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        let msg = action + payloadStr
+        Logger(subsystem: "com.rvandlik.dopus", category: category).debug("\(msg, privacy: .public)")
+
         guard DebugRuntime.enabled else { return }
 
         var event: [String: Any] = [
