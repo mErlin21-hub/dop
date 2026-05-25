@@ -353,3 +353,7 @@ and included in the iCloud Drive sync file — layout propagates to all machines
 **Run in Terminal window:** Shell-type slots have a "Run in new Terminal window" toggle. When on, the command opens in Terminal.app via `osascript` instead of running silently in the background.
 
 **Fullscreen:** `window.collectionBehavior.insert(.fullScreenPrimary)` enables the fullscreen button when running as a plain binary.
+
+### Button Bar — Layout polish (May 2026)
+
+Command labels are now vertically and horizontally centred within each button (medium weight when a command is assigned). The key shortcut badge (`F1`, `⇧F3`, etc.) is a 7 pt monospaced label pinned to the top-left corner.

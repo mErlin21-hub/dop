@@ -83,7 +83,8 @@ private struct FnKeyButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack(alignment: .topLeading) {
+            ZStack {
+                // Background
                 Group {
                     if let tint = color {
                         tint.opacity(isHovered ? 0.45 : 0.22)
@@ -94,24 +95,28 @@ private struct FnKeyButton: View {
                     }
                 }
 
-                VStack(spacing: 0) {
-                    HStack(spacing: 0) {
+                // Key shortcut badge — top-left corner
+                VStack {
+                    HStack {
                         Text(keyLabel)
-                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 7, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.tertiary)
-                            .padding(.leading, 4)
+                            .padding(.leading, 3)
                             .padding(.top, 2)
                         Spacer()
                     }
-                    Spacer(minLength: 0)
-                    Text(label)
-                        .font(.system(size: 11))
-                        .foregroundStyle(hasAction ? .primary : .tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.horizontal, 3)
-                        .padding(.bottom, 3)
+                    Spacer()
                 }
+
+                // Command label — centred in the button
+                Text(label)
+                    .font(.system(size: 11, weight: hasAction ? .medium : .regular))
+                    .foregroundStyle(hasAction ? .primary : .tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, 4)
             }
         }
         .buttonStyle(.plain)
