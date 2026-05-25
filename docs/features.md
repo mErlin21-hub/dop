@@ -278,3 +278,25 @@ Selection commands (no default binding — assign in Settings if desired):
 - `UserCommand` enum: `.pane(PaneCommand)` or `.shell(template:label:)` with {f}/{s}/{d} expansion
 - Button bar slots now hold `UserCommand?` — supports future shell slot assignment
 - DOpus-style parameter expansion: `{f}` `{F}` `{p}` `{P}` `{s}` `{d}`
+
+## Portable App Bundle & iCloud Settings Sync
+
+### make bundle / install / universal
+
+- `make bundle` — builds a release `DOpus.app` with ad-hoc codesign. Share via AirDrop or zip; open with right-click → Open on any Mac.
+- `make install` — same as bundle, then copies to `/Applications/`.
+- `make universal` — builds arm64 + x86_64 and merges with `lipo`; one `.app` runs natively on Apple Silicon and Intel Macs.
+- Host arch auto-detected via `uname -m` so the correct binary path is used.
+
+### iCloud Settings Sync (SettingsSyncService)
+
+Syncs user preferences and favorites across machines via iCloud Drive. No Apple Developer entitlements required — uses the regular iCloud Drive path synced by the OS `bird` daemon.
+
+**File:** `~/Library/Mobile Documents/com~apple~CloudDocs/DOpus/dopus-settings.json`
+
+- On launch: imports from cloud file if it is newer than the last import (first launch on a new machine auto-populates all settings).
+- On any settings change: exports immediately.
+- File watcher (`DispatchSource`): picks up changes pushed from another machine while the app is running.
+- Synced: all 9 preference keys + favorites list.
+- Not synced: pane paths and sort orders (machine-specific state).
+- `FavoritesStore` reloads automatically when cloud settings arrive.

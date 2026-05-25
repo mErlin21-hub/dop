@@ -1,0 +1,184 @@
+import Foundation
+
+// MARK: - Synced settings snapshot
+
+/// A snapshot of all user-configurable settings that should roam across machines.
+/// Machine-specific state (last-visited pane paths, sort orders per pane) is
+/// intentionally excluded — those stay local.
+struct SyncedSettings: Codable {
+    var showFavorites: Bool = true
+    var foldersFirst: Bool = true
+    var showOperationLog: Bool = true
+    var showSystemStatusFooter: Bool = true
+    var showSelectedSummary: Bool = true
+    var defaultConflictPolicy: String = ConflictPolicy.ask.rawValue
+    var confirmMoveToTrash: Bool = true
+    var enableDebugOnLaunch: Bool = false
+    var buttonBarRows: Int = 4
+    var favorites: [Favorite] = []
+}
+
+extension SyncedSettings {
+    static func fromDefaults(_ ud: UserDefaults = .standard) -> SyncedSettings {
+        let favData = ud.data(forKey: "settings.favorites") ?? Data()
+        let favs    = (try? JSONDecoder().decode([Favorite].self, from: favData)) ?? []
+        return SyncedSettings(
+            showFavorites:          ud.object(forKey: "settings.showFavorites")          as? Bool   ?? true,
+            foldersFirst:           ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
+            showOperationLog:       ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
+            showSystemStatusFooter: ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
+            showSelectedSummary:    ud.object(forKey: "settings.showSelectedSummary")    as? Bool   ?? true,
+            defaultConflictPolicy:  ud.string(forKey:  "settings.defaultConflictPolicy")            ?? ConflictPolicy.ask.rawValue,
+            confirmMoveToTrash:     ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
+            enableDebugOnLaunch:    ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
+            buttonBarRows:          ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
+            favorites:              favs
+        )
+    }
+
+    func applyToDefaults(_ ud: UserDefaults = .standard) {
+        ud.set(showFavorites,          forKey: "settings.showFavorites")
+        ud.set(foldersFirst,           forKey: "settings.foldersFirst")
+        ud.set(showOperationLog,       forKey: "settings.showOperationLog")
+        ud.set(showSystemStatusFooter, forKey: "settings.showSystemStatusFooter")
+        ud.set(showSelectedSummary,    forKey: "settings.showSelectedSummary")
+        ud.set(defaultConflictPolicy,  forKey: "settings.defaultConflictPolicy")
+        ud.set(confirmMoveToTrash,     forKey: "settings.confirmMoveToTrash")
+        ud.set(enableDebugOnLaunch,    forKey: "settings.enableDebugOnLaunch")
+        ud.set(buttonBarRows,          forKey: "settings.buttonBarRows")
+        if let data = try? JSONEncoder().encode(favorites) {
+            ud.set(data, forKey: "settings.favorites")
+        }
+    }
+}
+
+// MARK: - Notification
+
+extension Notification.Name {
+    /// Posted on the main thread after cloud settings have been imported into UserDefaults.
+    /// Observers (e.g. FavoritesStore) should reload their state when this fires.
+    static let dopusCloudSettingsDidChange = Notification.Name("dopus.cloudSettingsDidChange")
+}
+
+// MARK: - Sync service
+
+/// Syncs settings to/from an iCloud Drive JSON file so preferences propagate
+/// across machines automatically — no special entitlements required.
+///
+/// **File location:**
+///   `~/Library/Mobile Documents/com~apple~CloudDocs/DOpus/dopus-settings.json`
+///
+/// macOS's iCloud daemon (`bird`) handles upload and download transparently.
+/// The service:
+///   1. Imports from the cloud file on launch if it is newer than the last import.
+///   2. Exports to the cloud file whenever any relevant UserDefaults key changes.
+///   3. Watches the cloud directory for changes pushed from other machines.
+@MainActor
+final class SettingsSyncService {
+    static let shared = SettingsSyncService()
+
+    private let defaults = UserDefaults.standard
+    private var watchSource: (any DispatchSourceFileSystemObject)?
+    private var notificationObserver: (any NSObjectProtocol)?
+    /// Prevents an import from immediately triggering a re-export back to cloud.
+    private var isApplyingCloudChanges = false
+
+    private init() {}
+
+    // MARK: - Public API
+
+    func startSync() {
+        importFromCloudIfNewer()
+        startWatchingCloudDir()
+
+        notificationObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.exportToCloud() }
+        }
+    }
+
+    func stopSync() {
+        watchSource?.cancel()
+        watchSource = nil
+        if let obs = notificationObserver {
+            NotificationCenter.default.removeObserver(obs)
+            notificationObserver = nil
+        }
+    }
+
+    // MARK: - Export
+
+    func exportToCloud() {
+        guard !isApplyingCloudChanges, let url = cloudURL else { return }
+        let snapshot = SyncedSettings.fromDefaults(defaults)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        // Write as pretty-printed JSON so it's human-readable in iCloud Drive.
+        let output: Data
+        if let obj = try? JSONSerialization.jsonObject(with: data),
+           let pretty = try? JSONSerialization.data(withJSONObject: obj, options: .prettyPrinted) {
+            output = pretty
+        } else {
+            output = data
+        }
+        try? output.write(to: url, options: .atomic)
+    }
+
+    // MARK: - Import
+
+    func importFromCloudIfNewer() {
+        guard let url = cloudURL,
+              let cloudData = try? Data(contentsOf: url),
+              let snapshot = try? JSONDecoder().decode(SyncedSettings.self, from: cloudData)
+        else { return }
+
+        let cloudMod  = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+                            .contentModificationDate ?? .distantPast
+        let lastImport = defaults.object(forKey: "_dopus.lastCloudImport") as? Date ?? .distantPast
+        guard cloudMod > lastImport else { return }
+
+        isApplyingCloudChanges = true
+        snapshot.applyToDefaults(defaults)
+        defaults.set(Date(), forKey: "_dopus.lastCloudImport")
+        NotificationCenter.default.post(name: .dopusCloudSettingsDidChange, object: nil)
+        // Reset the guard after all synchronous run-loop work triggered by the
+        // set() calls above has completed.
+        Task { [weak self] in self?.isApplyingCloudChanges = false }
+    }
+
+    // MARK: - Cloud file URL
+
+    /// Returns the URL of the settings file inside iCloud Drive, or nil if
+    /// iCloud Drive is not available on this machine.
+    var cloudURL: URL? {
+        let fm        = FileManager.default
+        let iCloudDrive = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        guard fm.fileExists(atPath: iCloudDrive.path) else { return nil }
+        let dir = iCloudDrive.appendingPathComponent("DOpus")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("dopus-settings.json")
+    }
+
+    // MARK: - File watcher
+
+    private func startWatchingCloudDir() {
+        guard let dir = cloudURL?.deletingLastPathComponent() else { return }
+        let fd = open(dir.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .delete, .rename],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor in self?.importFromCloudIfNewer() }
+        }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        watchSource = source
+    }
+}

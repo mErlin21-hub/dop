@@ -14,7 +14,17 @@ final class FavoritesStore: ObservableObject {
 
     private let udKey = "settings.favorites"
 
-    private init() { load() }
+    private init() {
+        load()
+        // Reload when iCloud pushes updated settings from another machine.
+        NotificationCenter.default.addObserver(
+            forName: .dopusCloudSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.load() }
+        }
+    }
 
     func add(path: String) {
         guard !favorites.contains(where: { $0.path == path }) else { return }

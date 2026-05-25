@@ -6,11 +6,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Ensure the app behaves like a normal foreground macOS app when launched from terminal.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        // Set the Dock / ⌘-Tab icon (no .app bundle required).
         Task { @MainActor in
+            // Set the Dock / ⌘-Tab icon (no .app bundle required).
             NSApp.applicationIconImage = AppIconRenderer.makeNSImage(size: 512)
             // Enable OS-level window frame autosave (size + position across launches).
             NSApp.windows.first?.setFrameAutosaveName("DOpus.MainWindow")
+            // Start iCloud settings sync — imports from cloud if newer, then
+            // watches for changes pushed from other machines.
+            SettingsSyncService.shared.startSync()
         }
     }
 }
