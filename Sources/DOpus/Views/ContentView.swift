@@ -88,6 +88,11 @@ struct ContentView: View {
 
             BottomButtonBar(onTrigger: handleCommand)
 
+            DriveStripView(
+                onNavigate: { url in Task { await activeSelectedPane.navigate(to: url) } },
+                onParent:   { activeSelectedPane.dispatch(.navigateUp) }
+            )
+
             CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
             if drawerExpanded {
                 OperationsDrawer(queue: opsQueue)
@@ -506,6 +511,8 @@ struct ContentView: View {
             } else {
                 executeShell(template: expanded, label: label)
             }
+        case .navigate(let path):
+            Task { await activeSelectedPane.navigate(to: URL(fileURLWithPath: path)) }
         }
     }
 

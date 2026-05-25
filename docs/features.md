@@ -357,3 +357,19 @@ and included in the iCloud Drive sync file — layout propagates to all machines
 ### Button Bar — Layout polish (May 2026)
 
 Command labels are now vertically and horizontally centred within each button (medium weight when a command is assigned). The key shortcut badge (`F1`, `⇧F3`, etc.) is a 7 pt monospaced label pinned to the top-left corner.
+
+## Drive Strip
+
+A thin strip below the button bar (mirrors DOpus 4's bottom-right device gadgets):
+- `^` — navigate active pane to parent directory
+- `⌂` — navigate to home folder
+- One button per mounted volume (updates automatically on mount/unmount)
+
+## Button Bar — Navigate type
+
+Button slots now support a fourth type: **Navigate**. The edit sheet shows:
+- A path text field (supports `~` expansion)
+- **Browse…** button to pick a folder via `NSOpenPanel`
+- Quick-fill buttons: Home, Desktop, Documents, Downloads
+
+Triggering the button navigates the active pane directly to the configured path.

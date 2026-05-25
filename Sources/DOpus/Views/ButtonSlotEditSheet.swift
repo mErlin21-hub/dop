@@ -17,6 +17,7 @@ struct ButtonSlotEditSheet: View {
     @State private var useCustomColor: Bool
     @State private var slotColor: Color
     @State private var openInTerminal: Bool
+    @State private var navigatePath: String
 
     init(
         row: Int, col: Int,
@@ -40,6 +41,7 @@ struct ButtonSlotEditSheet: View {
             initialValue: original.colorHex.flatMap { Color(hex: $0) } ?? .accentColor
         )
         _openInTerminal  = State(initialValue: original.openInTerminal)
+        _navigatePath    = State(initialValue: original.navigatePath)
     }
 
     // MARK: - Body
@@ -97,6 +99,7 @@ struct ButtonSlotEditSheet: View {
                     Text("None").tag(ButtonSlot.SlotKind.none)
                     Text("Built-in").tag(ButtonSlot.SlotKind.pane)
                     Text("Shell").tag(ButtonSlot.SlotKind.shell)
+                    Text("Navigate").tag(ButtonSlot.SlotKind.navigate)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -135,6 +138,33 @@ struct ButtonSlotEditSheet: View {
                 }
             }
 
+            // Navigate path
+            if kind == .navigate {
+                row(label: "Path") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            TextField("e.g.  ~/Documents", text: $navigatePath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
+                            Button("Browse…") { browseForFolder() }
+                        }
+                        HStack(spacing: 8) {
+                            ForEach([
+                                ("~", "Home"),
+                                ("~/Desktop", "Desktop"),
+                                ("~/Documents", "Documents"),
+                                ("~/Downloads", "Downloads"),
+                            ], id: \.0) { path, name in
+                                Button(name) { navigatePath = path }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Shell template
             if kind == .shell {
                 row(label: "Template") {
@@ -162,6 +192,7 @@ struct ButtonSlotEditSheet: View {
                 shellTemplate = ""
                 useCustomColor = false
                 openInTerminal = false
+                navigatePath = ""
             }
             .foregroundStyle(.secondary)
             Spacer()
@@ -219,6 +250,17 @@ struct ButtonSlotEditSheet: View {
             .sorted { $0.category < $1.category }
     }
 
+    private func browseForFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select"
+        if panel.runModal() == .OK, let url = panel.url {
+            navigatePath = url.path
+        }
+    }
+
     private func save() {
         var updated = original
         updated.label           = label.trimmingCharacters(in: .whitespaces)
@@ -227,6 +269,7 @@ struct ButtonSlotEditSheet: View {
         updated.shellTemplate   = kind == .shell ? shellTemplate : ""
         updated.colorHex        = useCustomColor ? slotColor.hexString() : nil
         updated.openInTerminal   = openInTerminal
+        updated.navigatePath     = kind == .navigate ? navigatePath.trimmingCharacters(in: .whitespaces) : ""
         onSave(updated)
     }
 }

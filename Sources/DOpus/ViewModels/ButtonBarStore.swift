@@ -9,7 +9,7 @@ import SwiftUI
 struct ButtonSlot: Codable, Identifiable, Sendable {
 
     enum SlotKind: String, Codable, Sendable {
-        case none, pane, shell
+        case none, pane, shell, navigate
     }
 
     var id: UUID = UUID()
@@ -24,6 +24,8 @@ struct ButtonSlot: Codable, Identifiable, Sendable {
     /// When `true` and `kind == .shell`, the command is run in a new Terminal window
     /// instead of silently in the background.
     var openInTerminal: Bool = false
+    /// Target path — populated when `kind == .navigate`.
+    var navigatePath: String = ""
 
     /// The `UserCommand` this slot triggers, or `nil` when the slot is empty.
     var userCommand: UserCommand? {
@@ -37,6 +39,10 @@ struct ButtonSlot: Codable, Identifiable, Sendable {
             let tpl = shellTemplate.trimmingCharacters(in: .whitespaces)
             guard !tpl.isEmpty else { return nil }
             return .shell(template: tpl, label: label, openInTerminal: openInTerminal)
+        case .navigate:
+            let p = navigatePath.trimmingCharacters(in: .whitespaces)
+            guard !p.isEmpty else { return nil }
+            return .navigate(path: (p as NSString).expandingTildeInPath)
         }
     }
 
