@@ -26,7 +26,7 @@ struct DriveStripView: View {
                 }
 
                 Divider()
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                     .padding(.horizontal, 2)
 
                 // Mounted volume buttons
@@ -36,13 +36,8 @@ struct DriveStripView: View {
                     }
                 }
             }
-            .padding(.horizontal, 6)
         }
-        .frame(height: 22)
-        .background(Color(NSColor.windowBackgroundColor).opacity(0.85))
-        .overlay(alignment: .top) {
-            Divider()
-        }
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { loadVolumes() }
         .onReceive(
             NSWorkspace.shared.notificationCenter

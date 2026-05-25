@@ -360,7 +360,7 @@ Command labels are now vertically and horizontally centred within each button (m
 
 ## Drive Strip
 
-A thin strip below the button bar (mirrors DOpus 4's bottom-right device gadgets):
+Now merged into the system status footer row. Previously a separate strip below the button bar (mirrors DOpus 4's bottom-right device gadgets):
 - `^` — navigate active pane to parent directory
 - `⌂` — navigate to home folder
 - One button per mounted volume (updates automatically on mount/unmount)

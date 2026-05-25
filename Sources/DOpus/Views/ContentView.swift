@@ -88,11 +88,6 @@ struct ContentView: View {
 
             BottomButtonBar(onTrigger: handleCommand)
 
-            DriveStripView(
-                onNavigate: { url in Task { await activeSelectedPane.navigate(to: url) } },
-                onParent:   { activeSelectedPane.dispatch(.navigateUp) }
-            )
-
             CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
             if drawerExpanded {
                 OperationsDrawer(queue: opsQueue)
@@ -100,16 +95,25 @@ struct ContentView: View {
             }
 
             if showSystemStatusFooter {
-                HStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    DriveStripView(
+                        onNavigate: { url in Task { await activeSelectedPane.navigate(to: url) } },
+                        onParent:   { activeSelectedPane.dispatch(.navigateUp) }
+                    )
+                    Divider()
+                        .padding(.horizontal, 8)
+                        .frame(height: 12)
                     Text(systemStats.cpuText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(systemStats.memoryText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .padding(.leading, 12)
                     Text(debugBridgeStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .padding(.leading, 12)
                     Spacer()
                 }
             }
