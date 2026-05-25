@@ -1,0 +1,143 @@
+import Foundation
+import OSLog
+
+// MARK: - Slot model
+
+/// Persistent data model for one button bar slot.
+struct ButtonSlot: Codable, Identifiable, Sendable {
+
+    enum SlotKind: String, Codable, Sendable {
+        case none, pane, shell
+    }
+
+    var id: UUID = UUID()
+    var label: String = ""
+    var kind: SlotKind = .none
+    /// `PaneCommand.rawValue` — populated when `kind == .pane`.
+    var paneCommandRaw: String = ""
+    /// Shell template string — populated when `kind == .shell`.
+    var shellTemplate: String = ""
+
+    /// The `UserCommand` this slot triggers, or `nil` when the slot is empty.
+    var userCommand: UserCommand? {
+        switch kind {
+        case .none:
+            return nil
+        case .pane:
+            guard let cmd = PaneCommand(rawValue: paneCommandRaw) else { return nil }
+            return .pane(cmd)
+        case .shell:
+            let tpl = shellTemplate.trimmingCharacters(in: .whitespaces)
+            guard !tpl.isEmpty else { return nil }
+            return .shell(template: tpl, label: label)
+        }
+    }
+
+    var hasAction: Bool { userCommand != nil }
+}
+
+// MARK: - Store
+
+/// Owns and persists the 4 × 10 button bar slot grid.
+///
+/// Slots are encoded as JSON and stored in UserDefaults under
+/// `"settings.buttonBarSlots"`. The key is also included in
+/// `SyncedSettings` so the layout syncs via iCloud Drive.
+@MainActor
+final class ButtonBarStore: ObservableObject {
+
+    static let shared = ButtonBarStore()
+    static let numRows = 4
+    static let numCols = 10
+    private static let udKey = "settings.buttonBarSlots"
+
+    @Published var rows: [[ButtonSlot]]
+
+    private init() {
+        rows = Self.defaultSlots()
+        load()
+        // Reload when iCloud pushes updated settings from another machine.
+        NotificationCenter.default.addObserver(
+            forName: .dopusCloudSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.load() }
+        }
+    }
+
+    // MARK: - Mutations
+
+    func updateSlot(row: Int, col: Int, with slot: ButtonSlot) {
+        guard rows.indices.contains(row), rows[row].indices.contains(col) else { return }
+        rows[row][col] = slot
+        Logger.operations.info(
+            "button bar F\(col + 1) row \(row + 1) → \(slot.label, privacy: .public) [\(slot.kind.rawValue, privacy: .public)]"
+        )
+        save()
+    }
+
+    func resetRow(_ rowIdx: Int) {
+        let defaults = Self.defaultSlots()
+        guard defaults.indices.contains(rowIdx) else { return }
+        rows[rowIdx] = defaults[rowIdx]
+        Logger.operations.info("button bar row \(rowIdx + 1) reset to defaults")
+        save()
+    }
+
+    func resetAll() {
+        rows = Self.defaultSlots()
+        Logger.operations.info("button bar fully reset to defaults")
+        save()
+    }
+
+    // MARK: - Persistence
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(rows) else { return }
+        UserDefaults.standard.set(data, forKey: Self.udKey)
+    }
+
+    func load() {
+        guard
+            let data = UserDefaults.standard.data(forKey: Self.udKey),
+            let loaded = try? JSONDecoder().decode([[ButtonSlot]].self, from: data)
+        else { return }
+        rows = normalised(loaded)
+    }
+
+    // MARK: - Defaults
+
+    /// TC-style default layout: row 1 has F2 Rename … F8 Delete; rows 2–4 empty.
+    static func defaultSlots() -> [[ButtonSlot]] {
+        var grid: [[ButtonSlot]] = (0..<numRows).map { _ in
+            (0..<numCols).map { _ in ButtonSlot() }
+        }
+        func slot(_ label: String, _ cmd: PaneCommand) -> ButtonSlot {
+            ButtonSlot(label: label, kind: .pane, paneCommandRaw: cmd.rawValue)
+        }
+        grid[0][1] = slot("Rename",  .rename)
+        grid[0][2] = slot("View",    .quickLook)
+        grid[0][4] = slot("Copy",    .copyToOther)
+        grid[0][5] = slot("Move",    .moveToOther)
+        grid[0][6] = slot("New Dir", .newFolder)
+        grid[0][7] = slot("Delete",  .moveToTrash)
+        return grid
+    }
+
+    // MARK: - Private
+
+    /// Ensures the loaded grid is always exactly numRows × numCols,
+    /// padding with empty slots if the stored data has fewer rows/cols.
+    private func normalised(_ loaded: [[ButtonSlot]]) -> [[ButtonSlot]] {
+        var result: [[ButtonSlot]] = (0..<Self.numRows).map { _ in
+            (0..<Self.numCols).map { _ in ButtonSlot() }
+        }
+        for (r, row) in loaded.prefix(Self.numRows).enumerated() {
+            for (c, s) in row.prefix(Self.numCols).enumerated() {
+                result[r][c] = s
+            }
+        }
+        return result
+    }
+}

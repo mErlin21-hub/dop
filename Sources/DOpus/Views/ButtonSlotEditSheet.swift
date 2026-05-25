@@ -1,0 +1,200 @@
+import SwiftUI
+
+/// Modal sheet for editing one button bar slot.
+/// Presented by `BottomButtonBar` when the user right-clicks a slot and chooses "Edit…".
+struct ButtonSlotEditSheet: View {
+
+    let row: Int     // 0-based
+    let col: Int     // 0-based
+    let original: ButtonSlot
+    let onSave: (ButtonSlot) -> Void
+    let onCancel: () -> Void
+
+    @State private var label: String
+    @State private var kind: ButtonSlot.SlotKind
+    @State private var selectedPaneCmd: PaneCommand
+    @State private var shellTemplate: String
+
+    init(
+        row: Int, col: Int,
+        original: ButtonSlot,
+        onSave: @escaping (ButtonSlot) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.row = row
+        self.col = col
+        self.original = original
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _label          = State(initialValue: original.label)
+        _kind           = State(initialValue: original.kind)
+        _selectedPaneCmd = State(
+            initialValue: PaneCommand(rawValue: original.paneCommandRaw) ?? .copyToOther
+        )
+        _shellTemplate  = State(initialValue: original.shellTemplate)
+    }
+
+    // MARK: - Body
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            form
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            Divider()
+            footer
+        }
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Configure F\(col + 1)")
+                    .font(.headline)
+                Text("Row \(row + 1), column \(col + 1)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Label
+            row(label: "Label") {
+                HStack(spacing: 6) {
+                    TextField("Button label", text: $label)
+                        .textFieldStyle(.roundedBorder)
+                    if kind == .pane {
+                        Button("↑") { label = selectedPaneCmd.label }
+                            .help("Fill from command name")
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+
+            // Type
+            row(label: "Type") {
+                Picker("", selection: $kind) {
+                    Text("None").tag(ButtonSlot.SlotKind.none)
+                    Text("Built-in").tag(ButtonSlot.SlotKind.pane)
+                    Text("Shell").tag(ButtonSlot.SlotKind.shell)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            // Built-in command picker
+            if kind == .pane {
+                row(label: "Command") {
+                    Picker("", selection: $selectedPaneCmd) {
+                        ForEach(paneCommandGroups, id: \.category) { group in
+                            Section(group.category) {
+                                ForEach(group.commands) { cmd in
+                                    Text(cmd.label).tag(cmd)
+                                }
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                }
+            }
+
+            // Shell template
+            if kind == .shell {
+                row(label: "Template") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField(
+                            "e.g.  open -R {p}",
+                            text: $shellTemplate
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.body, design: .monospaced))
+                        tokenReference
+                    }
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Clear Slot") {
+                label = ""; kind = .none
+                shellTemplate = ""
+            }
+            .foregroundStyle(.secondary)
+            Spacer()
+            Button("Cancel", action: onCancel)
+                .keyboardShortcut(.cancelAction)
+            Button("Save") { save() }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    // MARK: - Helpers
+
+    @ViewBuilder
+    private func row<Content: View>(label labelText: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(labelText)
+                .frame(width: 72, alignment: .trailing)
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private var tokenReference: some View {
+        let tokens: [(String, String)] = [
+            ("{f}", "filename"), ("{F}", "all names"),
+            ("{p}", "path"),     ("{P}", "all paths"),
+            ("{s}", "source"),   ("{d}", "dest"),
+        ]
+        return HStack(spacing: 14) {
+            ForEach(tokens, id: \.0) { token, desc in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(token)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.primary)
+                    Text(desc)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    private struct CommandGroup {
+        let category: String
+        let commands: [PaneCommand]
+    }
+
+    private var paneCommandGroups: [CommandGroup] {
+        Dictionary(grouping: PaneCommand.allCases, by: \.category)
+            .map { CommandGroup(category: $0.key, commands: $0.value.sorted { $0.label < $1.label }) }
+            .sorted { $0.category < $1.category }
+    }
+
+    private func save() {
+        var updated = original
+        updated.label           = label.trimmingCharacters(in: .whitespaces)
+        updated.kind            = kind
+        updated.paneCommandRaw  = kind == .pane  ? selectedPaneCmd.rawValue : ""
+        updated.shellTemplate   = kind == .shell ? shellTemplate : ""
+        onSave(updated)
+    }
+}

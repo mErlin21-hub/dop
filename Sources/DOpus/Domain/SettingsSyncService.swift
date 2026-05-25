@@ -17,6 +17,7 @@ struct SyncedSettings: Codable {
     var enableDebugOnLaunch: Bool = false
     var buttonBarRows: Int = 4
     var favorites: [Favorite] = []
+    var buttonBarSlots: [[ButtonSlot]] = []
 }
 
 extension SyncedSettings {
@@ -33,7 +34,9 @@ extension SyncedSettings {
             confirmMoveToTrash:     ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
             enableDebugOnLaunch:    ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
             buttonBarRows:          ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
-            favorites:              favs
+            favorites:              favs,
+            buttonBarSlots:         (ud.data(forKey: "settings.buttonBarSlots")
+                                        .flatMap { try? JSONDecoder().decode([[ButtonSlot]].self, from: $0) }) ?? []
         )
     }
 
@@ -49,6 +52,10 @@ extension SyncedSettings {
         ud.set(buttonBarRows,          forKey: "settings.buttonBarRows")
         if let data = try? JSONEncoder().encode(favorites) {
             ud.set(data, forKey: "settings.favorites")
+        }
+        if !buttonBarSlots.isEmpty,
+           let data = try? JSONEncoder().encode(buttonBarSlots) {
+            ud.set(data, forKey: "settings.buttonBarSlots")
         }
     }
 }

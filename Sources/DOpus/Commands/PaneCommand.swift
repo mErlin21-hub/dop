@@ -3,7 +3,7 @@ import AppKit
 /// Every user-invocable action that can be bound to a key.
 /// ContentView dispatches pane-level commands to PaneViewModel.dispatch(_:);
 /// app-level commands (copy/move/newFolder/rename/trash) are handled in ContentView.
-enum PaneCommand: String, CaseIterable, Identifiable {
+enum PaneCommand: String, CaseIterable, Identifiable, Codable {
     // File operations (handled by ContentView — need UI dialogs or dual-pane context)
     case rename
     case copyToOther

@@ -1,45 +1,43 @@
 import SwiftUI
 import AppKit
 
-/// Total-Commander-style function-key button bar spanning the full window width.
-/// Four configurable rows of 10 slots each; row 1 has default TC-style assignments.
+/// Total-Commander-style function-key button bar.
+/// Layout (4 rows × 10 columns) is fully user-configurable via right-click → Edit…
+/// Slot data is owned by `ButtonBarStore` and persisted in UserDefaults.
 struct BottomButtonBar: View {
     let onTrigger: (UserCommand) -> Void
 
+    @ObservedObject private var store = ButtonBarStore.shared
     @AppStorage("settings.buttonBarRows") private var rowCount: Int = 4
-
-    typealias Slot = (fKey: Int, label: String, command: UserCommand?)
-
-    static let defaultRows: [[Slot]] = [
-        // Row 1 — TC defaults
-        [(1, "",        nil),
-         (2, "Rename",  .pane(.rename)),
-         (3, "View",    .pane(.quickLook)),
-         (4, "Edit",    nil),
-         (5, "Copy",    .pane(.copyToOther)),
-         (6, "Move",    .pane(.moveToOther)),
-         (7, "New Dir", .pane(.newFolder)),
-         (8, "Delete",  .pane(.moveToTrash)),
-         (9, "",        nil),
-         (10,"",        nil)],
-        // Row 2 — blank / configurable
-        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
-         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
-        // Row 3 — blank / configurable
-        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
-         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
-        // Row 4 — blank / configurable
-        [(1,"",nil),(2,"",nil),(3,"",nil),(4,"",nil),(5,"",nil),
-         (6,"",nil),(7,"",nil),(8,"",nil),(9,"",nil),(10,"",nil)],
-    ]
+    @State private var editingCoord: SlotCoord?
 
     var body: some View {
         VStack(spacing: 1) {
-            ForEach(Array(Self.defaultRows.prefix(max(1, rowCount)).enumerated()), id: \.offset) { rowIdx, row in
+            ForEach(0..<min(rowCount, store.rows.count), id: \.self) { rowIdx in
                 HStack(spacing: 1) {
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, slot in
-                        FnKeyButton(fKey: slot.fKey, label: slot.label, hasAction: slot.command != nil) {
-                            if let cmd = slot.command { onTrigger(cmd) }
+                    ForEach(0..<ButtonBarStore.numCols, id: \.self) { colIdx in
+                        let slot = store.rows[rowIdx][colIdx]
+                        FnKeyButton(
+                            fKey: colIdx + 1,
+                            label: slot.label,
+                            hasAction: slot.hasAction
+                        ) {
+                            if let cmd = slot.userCommand { onTrigger(cmd) }
+                        }
+                        .contextMenu {
+                            Button("Edit F\(colIdx + 1)\u{2026}") {
+                                editingCoord = SlotCoord(row: rowIdx, col: colIdx)
+                            }
+                            if slot.kind != .none {
+                                Divider()
+                                Button("Clear") {
+                                    store.updateSlot(row: rowIdx, col: colIdx, with: ButtonSlot())
+                                }
+                            }
+                            Divider()
+                            Button("Reset Row \(rowIdx + 1) to Defaults") {
+                                store.resetRow(rowIdx)
+                            }
                         }
                     }
                 }
@@ -47,6 +45,24 @@ struct BottomButtonBar: View {
             }
         }
         .background(Color(NSColor.windowBackgroundColor))
+        .sheet(item: $editingCoord) { coord in
+            ButtonSlotEditSheet(
+                row: coord.row,
+                col: coord.col,
+                original: store.rows[coord.row][coord.col]
+            ) { updated in
+                store.updateSlot(row: coord.row, col: coord.col, with: updated)
+                editingCoord = nil
+            } onCancel: {
+                editingCoord = nil
+            }
+        }
+    }
+
+    private struct SlotCoord: Identifiable {
+        let row: Int
+        let col: Int
+        var id: String { "\(row)-\(col)" }
     }
 }
 

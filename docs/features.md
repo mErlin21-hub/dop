@@ -321,3 +321,25 @@ log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info
 | `debug-bridge` | TCP debug server connections |
 
 All existing `DebugEventLogger` calls are automatically routed through `os.Logger` (debug level) regardless of `DOPUS_DEBUG` mode. The JSONL file at `/tmp/dopus-debug-events.jsonl` still requires `--debug` flag.
+
+## Configurable Button Bar
+
+All 40 button slots (4 rows × 10 columns) are now fully user-configurable.
+
+**To edit a slot:** right-click any button → **Edit F{n}…**
+
+The edit sheet provides:
+- **Label** — text shown on the button face; "↑" fills it from the selected command name
+- **Type:** None | Built-in | Shell
+  - **Built-in** — pick any of the 13 internal `PaneCommand` actions (grouped by category)
+  - **Shell** — enter a command template with token expansion:
+    `{f}` filename · `{F}` all filenames · `{p}` path · `{P}` all paths · `{s}` source dir · `{d}` dest dir
+- **Clear Slot** — empties the slot without closing
+- Right-click also offers **Clear** and **Reset Row N to Defaults**
+
+Row 1 ships with TC-style defaults (F2 Rename … F8 Delete). Rows 2–4 are blank.
+
+**Persistence:** slot layout is stored in `UserDefaults` (`settings.buttonBarSlots`)
+and included in the iCloud Drive sync file — layout propagates to all machines automatically.
+
+`ButtonSlot` and `PaneCommand` are `Codable`; `ButtonBarStore` is the single source of truth.
