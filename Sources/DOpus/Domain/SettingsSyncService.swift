@@ -149,7 +149,7 @@ final class SettingsSyncService {
                             .contentModificationDate ?? .distantPast
         let lastImport = defaults.object(forKey: "_dopus.lastCloudImport") as? Date ?? .distantPast
         guard cloudMod > lastImport else {
-            Logger.sync.debug("skipped import — local settings are current")
+            Logger.sync.info("skipped import — local settings are current")
             return
         }
 
@@ -187,7 +187,7 @@ final class SettingsSyncService {
             Logger.sync.error("could not open iCloud dir for watching: \(dir.path, privacy: .public)")
             return
         }
-        Logger.sync.debug("watching iCloud dir: \(dir.path, privacy: .public)")
+        Logger.sync.info("watching iCloud dir: \(dir.path, privacy: .public)")
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -195,7 +195,7 @@ final class SettingsSyncService {
             queue: .main
         )
         source.setEventHandler { [weak self] in
-            Logger.sync.debug("iCloud dir changed — checking for updated settings")
+            Logger.sync.info("iCloud dir changed — checking for updated settings")
             Task { @MainActor in self?.importFromCloudIfNewer() }
         }
         source.setCancelHandler { close(fd) }

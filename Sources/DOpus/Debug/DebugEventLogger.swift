@@ -19,7 +19,7 @@ actor DebugEventLogger {
         // appear unredacted in development builds.
         let payloadStr = payload.isEmpty ? "" : " " + payload.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         let msg = action + payloadStr
-        Logger(subsystem: "com.rvandlik.dopus", category: category).debug("\(msg, privacy: .public)")
+        Logger(subsystem: "com.rvandlik.dopus", category: category).info("\(msg, privacy: .public)")
 
         guard DebugRuntime.enabled else { return }
 

@@ -17,7 +17,7 @@ actor WatcherActor {
     /// is deleted/renamed. Replaces any previous watch.
     func watch(_ url: URL, onChange: @Sendable @escaping () -> Void) {
         stopCurrent()
-        Logger.watcher.debug("watching \(url.path, privacy: .public)")
+        Logger.watcher.info("watching \(url.path, privacy: .public)")
 
         // O_EVTONLY: open for events only — does not prevent the item from being deleted.
         let fd = open(url.path, O_EVTONLY)
@@ -33,7 +33,7 @@ actor WatcherActor {
         )
         let path = url.path
         source.setEventHandler {
-            Logger.watcher.debug("change detected: \(path, privacy: .public)")
+            Logger.watcher.info("change detected: \(path, privacy: .public)")
             onChange()
         }
         source.setCancelHandler { close(fd) }
@@ -51,7 +51,7 @@ actor WatcherActor {
 
     private func stopCurrent() {
         guard currentSource != nil else { return }
-        Logger.watcher.debug("stopped watch")
+        Logger.watcher.info("stopped watch")
         currentSource?.cancel()
         currentSource = nil
     }

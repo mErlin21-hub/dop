@@ -307,8 +307,8 @@ All subsystems emit to the macOS system log under subsystem `com.rvandlik.dopus`
 Watch live in Terminal:
 
 ```
-log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level debug
-log stream --predicate 'subsystem == "com.rvandlik.dopus" AND category == "sync"' --level debug
+log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info
+log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info
 ```
 
 | Category | Covers |
