@@ -3,12 +3,12 @@
 /// an internal pane command OR a shell invocation with {f}/{s}/{d} expansion.
 enum UserCommand: Sendable {
     case pane(PaneCommand)
-    case shell(template: String, label: String)
+    case shell(template: String, label: String, openInTerminal: Bool)
 
     var displayLabel: String {
         switch self {
         case .pane(let cmd): return cmd.label
-        case .shell(_, let label): return label.isEmpty ? "Shell" : label
+        case .shell(_, let label, _): return label.isEmpty ? "Shell" : label
         }
     }
 }

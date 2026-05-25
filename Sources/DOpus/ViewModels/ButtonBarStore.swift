@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import OSLog
+import SwiftUI
 
 // MARK: - Slot model
 
@@ -17,6 +19,11 @@ struct ButtonSlot: Codable, Identifiable, Sendable {
     var paneCommandRaw: String = ""
     /// Shell template string — populated when `kind == .shell`.
     var shellTemplate: String = ""
+    /// Optional CSS-style "#RRGGBB" tint for the button face.
+    var colorHex: String? = nil
+    /// When `true` and `kind == .shell`, the command is run in a new Terminal window
+    /// instead of silently in the background.
+    var openInTerminal: Bool = false
 
     /// The `UserCommand` this slot triggers, or `nil` when the slot is empty.
     var userCommand: UserCommand? {
@@ -29,11 +36,47 @@ struct ButtonSlot: Codable, Identifiable, Sendable {
         case .shell:
             let tpl = shellTemplate.trimmingCharacters(in: .whitespaces)
             guard !tpl.isEmpty else { return nil }
-            return .shell(template: tpl, label: label)
+            return .shell(template: tpl, label: label, openInTerminal: openInTerminal)
         }
     }
 
     var hasAction: Bool { userCommand != nil }
+}
+
+// MARK: - Color helpers
+
+extension Color {
+    /// Initialise from a CSS-style "#RRGGBB" or "#RRGGBBAA" hex string.
+    init?(hex: String) {
+        var str = hex
+        if str.hasPrefix("#") { str = String(str.dropFirst()) }
+        guard str.count == 6 || str.count == 8 else { return nil }
+        var value: UInt64 = 0
+        guard Scanner(string: str).scanHexInt64(&value) else { return nil }
+        if str.count == 6 {
+            self = Color(
+                red:   Double((value >> 16) & 0xFF) / 255,
+                green: Double((value >>  8) & 0xFF) / 255,
+                blue:  Double( value        & 0xFF) / 255
+            )
+        } else {
+            self = Color(
+                red:     Double((value >> 24) & 0xFF) / 255,
+                green:   Double((value >> 16) & 0xFF) / 255,
+                blue:    Double((value >>  8) & 0xFF) / 255,
+                opacity: Double( value        & 0xFF) / 255
+            )
+        }
+    }
+
+    /// Return a "#RRGGBB" string (ignores opacity).
+    func hexString() -> String? {
+        guard let ns = NSColor(self).usingColorSpace(.sRGB) else { return nil }
+        let r = Int((ns.redComponent   * 255).rounded())
+        let g = Int((ns.greenComponent * 255).rounded())
+        let b = Int((ns.blueComponent  * 255).rounded())
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
 }
 
 // MARK: - Store

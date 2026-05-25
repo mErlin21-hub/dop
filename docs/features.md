@@ -343,3 +343,13 @@ Row 1 ships with TC-style defaults (F2 Rename … F8 Delete). Rows 2–4 are bla
 and included in the iCloud Drive sync file — layout propagates to all machines automatically.
 
 `ButtonSlot` and `PaneCommand` are `Codable`; `ButtonBarStore` is the single source of truth.
+
+### Button Bar — Additional UX (May 2026)
+
+**Per-row shortcut labels:** Each row now displays its actual modifier prefix in the button corner — `F1`–`F10` (row 1), `⇧F1`–`⇧F10` (row 2), `⌥F1`–`⌥F10` (row 3), `⌃F1`–`⌃F10` (row 4) — so rows are visually distinct.
+
+**Custom color:** Edit sheet has a Color row (toggle + macOS ColorPicker). Chosen color is stored as `#RRGGBB` and used as a translucent tint on the button face.
+
+**Run in Terminal window:** Shell-type slots have a "Run in new Terminal window" toggle. When on, the command opens in Terminal.app via `osascript` instead of running silently in the background.
+
+**Fullscreen:** `window.collectionBehavior.insert(.fullScreenPrimary)` enables the fullscreen button when running as a plain binary.

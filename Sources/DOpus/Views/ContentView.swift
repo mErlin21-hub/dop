@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import OSLog
 import UniformTypeIdentifiers
 
 struct ContentView: View {
@@ -498,8 +499,13 @@ struct ContentView: View {
         switch cmd {
         case .pane(let paneCmd):
             handlePaneCommand(paneCmd)
-        case .shell(let template, let label):
-            executeShell(template: expandTemplate(template), label: label)
+        case .shell(let template, let label, let inTerminal):
+            let expanded = expandTemplate(template)
+            if inTerminal {
+                openInTerminalWindow(command: expanded)
+            } else {
+                executeShell(template: expanded, label: label)
+            }
         }
     }
 
@@ -536,6 +542,22 @@ struct ContentView: View {
         result = result.replacingOccurrences(of: "{s}",  with: src.currentURL.path)
         result = result.replacingOccurrences(of: "{d}",  with: dst.currentURL.path)
         return result
+    }
+
+    private func openInTerminalWindow(command: String) {
+        // Escape for AppleScript string embedding.
+        let safe = command
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "tell application \"Terminal\"\n  activate\n  do script \"\(safe)\"\nend tell"
+        Logger.operations.info("open-in-terminal: \(command)")
+        Task<Void, Never> {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script]
+            try? process.run()
+            process.waitUntilExit()
+        }
     }
 
     private func executeShell(template: String, label: String) {

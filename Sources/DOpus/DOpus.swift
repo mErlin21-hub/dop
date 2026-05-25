@@ -10,7 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Set the Dock / ⌘-Tab icon (no .app bundle required).
             NSApp.applicationIconImage = AppIconRenderer.makeNSImage(size: 512)
             // Enable OS-level window frame autosave (size + position across launches).
-            NSApp.windows.first?.setFrameAutosaveName("DOpus.MainWindow")
+            if let win = NSApp.windows.first {
+                win.setFrameAutosaveName("DOpus.MainWindow")
+                // Allow fullscreen — required when the app runs as a plain binary
+                // without a signed .app bundle, which otherwise omits this behaviour.
+                win.collectionBehavior.insert(.fullScreenPrimary)
+            }
             // Start iCloud settings sync — imports from cloud if newer, then
             // watches for changes pushed from other machines.
             SettingsSyncService.shared.startSync()

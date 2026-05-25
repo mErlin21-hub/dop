@@ -14,6 +14,9 @@ struct ButtonSlotEditSheet: View {
     @State private var kind: ButtonSlot.SlotKind
     @State private var selectedPaneCmd: PaneCommand
     @State private var shellTemplate: String
+    @State private var useCustomColor: Bool
+    @State private var slotColor: Color
+    @State private var openInTerminal: Bool
 
     init(
         row: Int, col: Int,
@@ -26,12 +29,17 @@ struct ButtonSlotEditSheet: View {
         self.original = original
         self.onSave = onSave
         self.onCancel = onCancel
-        _label          = State(initialValue: original.label)
-        _kind           = State(initialValue: original.kind)
+        _label           = State(initialValue: original.label)
+        _kind            = State(initialValue: original.kind)
         _selectedPaneCmd = State(
             initialValue: PaneCommand(rawValue: original.paneCommandRaw) ?? .copyToOther
         )
-        _shellTemplate  = State(initialValue: original.shellTemplate)
+        _shellTemplate   = State(initialValue: original.shellTemplate)
+        _useCustomColor  = State(initialValue: original.colorHex != nil)
+        _slotColor       = State(
+            initialValue: original.colorHex.flatMap { Color(hex: $0) } ?? .accentColor
+        )
+        _openInTerminal  = State(initialValue: original.openInTerminal)
     }
 
     // MARK: - Body
@@ -110,6 +118,23 @@ struct ButtonSlotEditSheet: View {
                 }
             }
 
+            // Color
+            row(label: "Color") {
+                HStack(spacing: 10) {
+                    Toggle("", isOn: $useCustomColor)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    if useCustomColor {
+                        ColorPicker("", selection: $slotColor, supportsOpacity: false)
+                            .labelsHidden()
+                            .frame(width: 44)
+                    } else {
+                        Text("Default")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
             // Shell template
             if kind == .shell {
                 row(label: "Template") {
@@ -123,6 +148,9 @@ struct ButtonSlotEditSheet: View {
                         tokenReference
                     }
                 }
+                row(label: "Terminal") {
+                    Toggle("Run in new Terminal window", isOn: $openInTerminal)
+                }
             }
         }
     }
@@ -132,6 +160,8 @@ struct ButtonSlotEditSheet: View {
             Button("Clear Slot") {
                 label = ""; kind = .none
                 shellTemplate = ""
+                useCustomColor = false
+                openInTerminal = false
             }
             .foregroundStyle(.secondary)
             Spacer()
@@ -195,6 +225,8 @@ struct ButtonSlotEditSheet: View {
         updated.kind            = kind
         updated.paneCommandRaw  = kind == .pane  ? selectedPaneCmd.rawValue : ""
         updated.shellTemplate   = kind == .shell ? shellTemplate : ""
+        updated.colorHex        = useCustomColor ? slotColor.hexString() : nil
+        updated.openInTerminal   = openInTerminal
         onSave(updated)
     }
 }

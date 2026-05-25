@@ -11,21 +11,27 @@ struct BottomButtonBar: View {
     @AppStorage("settings.buttonBarRows") private var rowCount: Int = 4
     @State private var editingCoord: SlotCoord?
 
+    /// Modifier prefix shown in the top-left corner of each button per row.
+    private static let rowModifiers = ["", "⇧", "⌥", "⌃"]
+
     var body: some View {
         VStack(spacing: 1) {
             ForEach(0..<min(rowCount, store.rows.count), id: \.self) { rowIdx in
+                let mod = Self.rowModifiers[min(rowIdx, Self.rowModifiers.count - 1)]
                 HStack(spacing: 1) {
                     ForEach(0..<ButtonBarStore.numCols, id: \.self) { colIdx in
                         let slot = store.rows[rowIdx][colIdx]
+                        let keyLabel = "\(mod)F\(colIdx + 1)"
                         FnKeyButton(
-                            fKey: colIdx + 1,
+                            keyLabel: keyLabel,
                             label: slot.label,
-                            hasAction: slot.hasAction
+                            hasAction: slot.hasAction,
+                            color: slot.colorHex.flatMap { Color(hex: $0) }
                         ) {
                             if let cmd = slot.userCommand { onTrigger(cmd) }
                         }
                         .contextMenu {
-                            Button("Edit F\(colIdx + 1)\u{2026}") {
+                            Button("Edit \(keyLabel)\u{2026}") {
                                 editingCoord = SlotCoord(row: rowIdx, col: colIdx)
                             }
                             if slot.kind != .none {
@@ -67,9 +73,10 @@ struct BottomButtonBar: View {
 }
 
 private struct FnKeyButton: View {
-    let fKey: Int
+    let keyLabel: String
     let label: String
     let hasAction: Bool
+    let color: Color?
     let action: () -> Void
 
     @State private var isHovered = false
@@ -78,7 +85,9 @@ private struct FnKeyButton: View {
         Button(action: action) {
             ZStack(alignment: .topLeading) {
                 Group {
-                    if isHovered && hasAction {
+                    if let tint = color {
+                        tint.opacity(isHovered ? 0.45 : 0.22)
+                    } else if isHovered && hasAction {
                         Color.accentColor.opacity(0.12)
                     } else {
                         Color.secondary.opacity(0.06)
@@ -87,7 +96,7 @@ private struct FnKeyButton: View {
 
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        Text("F\(fKey)")
+                        Text(keyLabel)
                             .font(.system(size: 8, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.tertiary)
                             .padding(.leading, 4)
