@@ -2,8 +2,18 @@ import AppKit
 
 enum AppVersion {
     static let version   = "0.1.7"
-    static let buildDate = "2026-05-22"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
+
+    /// Derived at runtime from the binary's own modification date — always current.
+    static let buildDate: String = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let execURL = Bundle.main.executableURL,
+              let modDate = (try? execURL.resourceValues(forKeys: [.contentModificationDateKey]))?
+                                .contentModificationDate
+        else { return "unknown" }
+        return formatter.string(from: modDate)
+    }()
 
     static let changes = """
         What's new in \(version):
