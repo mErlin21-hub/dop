@@ -1,7 +1,8 @@
 import SwiftUI
 import AppKit
 
-struct FileListPaneView: View {    let title: String
+struct FileListPaneView: View {
+    let title: String
     @ObservedObject var viewModel: PaneViewModel
     let isActive: Bool
     let onActivate: () -> Void

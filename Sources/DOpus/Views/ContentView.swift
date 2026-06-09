@@ -562,13 +562,10 @@ struct ContentView: View {
             .replacingOccurrences(of: "\"", with: "\\\"")
         let script = "tell application \"Terminal\"\n  activate\n  do script \"\(safe)\"\nend tell"
         Logger.operations.info("open-in-terminal: \(command)")
-        Task<Void, Never> {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", script]
-            try? process.run()
-            process.waitUntilExit()
-        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        try? process.run()
     }
 
     private func executeShell(template: String, label: String) {
@@ -585,16 +582,25 @@ struct ContentView: View {
             process.standardOutput = pipe
             process.standardError = pipe
             do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                let (exitStatus, data) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Int32, Data), Error>) in
+                    process.terminationHandler = { p in
+                        let status = p.terminationStatus
+                        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+                        continuation.resume(returning: (status, output))
+                    }
+                    do {
+                        try process.run()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
                 let outputStr = String(data: data, encoding: .utf8) ?? ""
                 let lines = outputStr.components(separatedBy: "\n").filter { !$0.isEmpty }
-                let exitOK = process.terminationStatus == 0
+                let exitOK = exitStatus == 0
                 await MainActor.run {
                     opsQueue.update(id: opID) {
                         $0.output = lines
-                        $0.state = exitOK ? .completed : .failed("Exit \(process.terminationStatus)")
+                        $0.state = exitOK ? .completed : .failed("Exit \(exitStatus)")
                         $0.completedAt = Date()
                     }
                 }

@@ -78,6 +78,8 @@ Pull request gates include:
 ## Code Architecture Notes
 
 - File mutations (rename, duplicate, moveToTrash, compress) route through `FileSystemActor` to keep all filesystem I/O off the main thread.
+- Shell commands in `executeShell()` use `terminationHandler` + `withCheckedThrowingContinuation` — never `waitUntilExit()` — to avoid blocking Swift cooperative threads.
+- `SettingsSyncService.cloudURL` is a pure computed property; directory creation is done explicitly in `startSync()` and `exportToCloud()`.
 - Conflict detection uses `FileSystemActor.conflicts()` in both manual and drag-and-drop transfer paths.
 - `PaneViewModel.compress()` is non-blocking: uses `terminationHandler` on the ditto process instead of `waitUntilExit()`.
 - Settings conflict policy changes sync live to the transfer UI via `onChange(of: defaultConflictPolicy)`.

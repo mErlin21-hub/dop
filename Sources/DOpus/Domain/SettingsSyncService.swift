@@ -99,6 +99,7 @@ final class SettingsSyncService {
         if cloudURL == nil {
             Logger.sync.warning("iCloud Drive not available — settings sync disabled")
         } else {
+            ensureCloudDirectory()
             Logger.sync.info("starting iCloud settings sync")
         }
         importFromCloudIfNewer()
@@ -126,6 +127,7 @@ final class SettingsSyncService {
 
     func exportToCloud() {
         guard !isApplyingCloudChanges, let url = cloudURL else { return }
+        ensureCloudDirectory()
         let snapshot = SyncedSettings.fromDefaults(defaults)
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         // Write as pretty-printed JSON so it's human-readable in iCloud Drive.
@@ -180,9 +182,17 @@ final class SettingsSyncService {
         let iCloudDrive = fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
         guard fm.fileExists(atPath: iCloudDrive.path) else { return nil }
-        let dir = iCloudDrive.appendingPathComponent("DOpus")
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("dopus-settings.json")
+        return iCloudDrive
+            .appendingPathComponent("DOpus")
+            .appendingPathComponent("dopus-settings.json")
+    }
+
+    private func ensureCloudDirectory() {
+        guard let url = cloudURL else { return }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
     }
 
     // MARK: - File watcher
