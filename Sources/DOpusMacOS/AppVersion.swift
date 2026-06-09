@@ -17,15 +17,13 @@ enum AppVersion {
 
     static let changes = """
         What's new in \(version):
-        • Live directory watching: panes auto-refresh when files change on disk
-        • State persistence: pane paths and sort column/direction survive restarts
-        • Window size and position remembered across launches
-        • About panel: app icon, version, build date, changelog
-        • Folders-first sort option (Settings → General)
-        • Copy/move now rejected when destination is inside source
-        • Operations strip auto-dismisses after 3 s, panes restore to full size
-        • Determinate progress bar from 0 % — no spinner during transfers
-        • 22 automated unit tests (FileSystemActor, OperationsQueue, models)
+        • Source split into DOpusCore (platform-agnostic) and DOpusMacOS layers
+        • Platform seam protocols defined (FilePicker, ShellExecutor, SystemOpener, KeyDispatcher)
+        • Build date now derived from binary modification time — always accurate
+        • Shell commands use async terminationHandler — no longer block cooperative threads
+        • SettingsSyncService.cloudURL is now a pure computed property
+        • ButtonSlot data model moved to cross-platform Core layer
+        • Code review fixes: thread safety, formatting, side-effect free properties
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).
