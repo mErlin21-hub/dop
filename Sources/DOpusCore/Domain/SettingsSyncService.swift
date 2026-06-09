@@ -176,15 +176,19 @@ final class SettingsSyncService {
     // MARK: - Cloud file URL
 
     /// Returns the URL of the settings file inside iCloud Drive, or nil if
-    /// iCloud Drive is not available on this machine.
+    /// iCloud Drive is not available (or on non-macOS platforms).
     var cloudURL: URL? {
-        let fm        = FileManager.default
+        #if os(macOS)
+        let fm          = FileManager.default
         let iCloudDrive = fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
         guard fm.fileExists(atPath: iCloudDrive.path) else { return nil }
         return iCloudDrive
             .appendingPathComponent("DOpus")
             .appendingPathComponent("dopus-settings.json")
+        #else
+        return nil
+        #endif
     }
 
     private func ensureCloudDirectory() {

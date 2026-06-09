@@ -1,7 +1,7 @@
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.1.7"
+    static let version   = "1.0.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.

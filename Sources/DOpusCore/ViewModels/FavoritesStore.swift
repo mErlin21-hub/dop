@@ -45,8 +45,15 @@ final class FavoritesStore: ObservableObject {
         save()
     }
 
-    func move(fromOffsets: IndexSet, toOffset: Int) {
-        favorites.move(fromOffsets: fromOffsets, toOffset: toOffset)
+    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        // Manual implementation (Array.move(fromOffsets:toOffset:) requires SwiftUI)
+        let moving = source.map { favorites[$0] }
+        var result = favorites.enumerated()
+            .filter { !source.contains($0.offset) }
+            .map { $0.element }
+        let adjustedDest = destination - source.filter { $0 < destination }.count
+        result.insert(contentsOf: moving, at: min(adjustedDest, result.count))
+        favorites = result
         save()
     }
 
