@@ -9,24 +9,24 @@ import OSLog
 ///
 /// Filter by category:
 ///   log stream --predicate 'subsystem == "com.rvandlik.dopus" AND category == "sync"' --level debug
-extension Logger {
+package extension Logger {
     private static let subsystem = "com.rvandlik.dopus"
 
     /// Pane navigation — directory loads, back/forward, path changes.
-    static let navigation  = Logger(subsystem: subsystem, category: "navigation")
+    package static let navigation  = Logger(subsystem: subsystem, category: "navigation")
 
     /// File system operations — copy, move, delete, rename, mkdir.
-    static let fileSystem  = Logger(subsystem: subsystem, category: "file-system")
+    package static let fileSystem  = Logger(subsystem: subsystem, category: "file-system")
 
     /// FSEvents directory watcher — watch start/stop, change notifications.
-    static let watcher     = Logger(subsystem: subsystem, category: "watcher")
+    package static let watcher     = Logger(subsystem: subsystem, category: "watcher")
 
     /// iCloud settings sync — import, export, file watcher events.
-    static let sync        = Logger(subsystem: subsystem, category: "sync")
+    package static let sync        = Logger(subsystem: subsystem, category: "sync")
 
     /// Operations queue — queued, running, completed, failed, cancelled.
-    static let operations  = Logger(subsystem: subsystem, category: "operations")
+    package static let operations  = Logger(subsystem: subsystem, category: "operations")
 
     /// Debug bridge TCP server — connections, commands, state dumps.
-    static let debugBridge = Logger(subsystem: subsystem, category: "debug-bridge")
+    package static let debugBridge = Logger(subsystem: subsystem, category: "debug-bridge")
 }

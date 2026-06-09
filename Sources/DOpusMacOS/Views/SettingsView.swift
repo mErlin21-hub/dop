@@ -1,3 +1,4 @@
+import DOpusCore
 import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {

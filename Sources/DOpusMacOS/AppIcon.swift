@@ -1,3 +1,4 @@
+import DOpusCore
 import AppKit
 import CoreGraphics
 

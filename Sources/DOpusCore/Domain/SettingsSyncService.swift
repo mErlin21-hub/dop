@@ -6,22 +6,22 @@ import OSLog
 /// A snapshot of all user-configurable settings that should roam across machines.
 /// Machine-specific state (last-visited pane paths, sort orders per pane) is
 /// intentionally excluded — those stay local.
-struct SyncedSettings: Codable {
-    var showFavorites: Bool = true
-    var foldersFirst: Bool = true
-    var showOperationLog: Bool = true
-    var showSystemStatusFooter: Bool = true
-    var showSelectedSummary: Bool = true
-    var defaultConflictPolicy: String = ConflictPolicy.ask.rawValue
-    var confirmMoveToTrash: Bool = true
-    var enableDebugOnLaunch: Bool = false
-    var buttonBarRows: Int = 4
-    var favorites: [Favorite] = []
-    var buttonBarSlots: [[ButtonSlot]] = []
+package struct SyncedSettings: Codable {
+    package var showFavorites: Bool = true
+    package var foldersFirst: Bool = true
+    package var showOperationLog: Bool = true
+    package var showSystemStatusFooter: Bool = true
+    package var showSelectedSummary: Bool = true
+    package var defaultConflictPolicy: String = ConflictPolicy.ask.rawValue
+    package var confirmMoveToTrash: Bool = true
+    package var enableDebugOnLaunch: Bool = false
+    package var buttonBarRows: Int = 4
+    package var favorites: [Favorite] = []
+    package var buttonBarSlots: [[ButtonSlot]] = []
 }
 
-extension SyncedSettings {
-    static func fromDefaults(_ ud: UserDefaults = .standard) -> SyncedSettings {
+package extension SyncedSettings {
+    package static func fromDefaults(_ ud: UserDefaults = .standard) -> SyncedSettings {
         let favData = ud.data(forKey: "settings.favorites") ?? Data()
         let favs    = (try? JSONDecoder().decode([Favorite].self, from: favData)) ?? []
         return SyncedSettings(
@@ -40,7 +40,7 @@ extension SyncedSettings {
         )
     }
 
-    func applyToDefaults(_ ud: UserDefaults = .standard) {
+    package func applyToDefaults(_ ud: UserDefaults = .standard) {
         ud.set(showFavorites,          forKey: "settings.showFavorites")
         ud.set(foldersFirst,           forKey: "settings.foldersFirst")
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
@@ -62,10 +62,10 @@ extension SyncedSettings {
 
 // MARK: - Notification
 
-extension Notification.Name {
+package extension Notification.Name {
     /// Posted on the main thread after cloud settings have been imported into UserDefaults.
     /// Observers (e.g. FavoritesStore) should reload their state when this fires.
-    static let dopusCloudSettingsDidChange = Notification.Name("dopus.cloudSettingsDidChange")
+    package static let dopusCloudSettingsDidChange = Notification.Name("dopus.cloudSettingsDidChange")
 }
 
 // MARK: - Sync service
@@ -82,8 +82,8 @@ extension Notification.Name {
 ///   2. Exports to the cloud file whenever any relevant UserDefaults key changes.
 ///   3. Watches the cloud directory for changes pushed from other machines.
 @MainActor
-final class SettingsSyncService {
-    static let shared = SettingsSyncService()
+package final class SettingsSyncService {
+    package static let shared = SettingsSyncService()
 
     private let defaults = UserDefaults.standard
     private var watchSource: (any DispatchSourceFileSystemObject)?
@@ -95,7 +95,7 @@ final class SettingsSyncService {
 
     // MARK: - Public API
 
-    func startSync() {
+    package func startSync() {
         if cloudURL == nil {
             Logger.sync.warning("iCloud Drive not available — settings sync disabled")
         } else {
@@ -114,7 +114,7 @@ final class SettingsSyncService {
         }
     }
 
-    func stopSync() {
+    package func stopSync() {
         watchSource?.cancel()
         watchSource = nil
         if let obs = notificationObserver {
@@ -125,7 +125,7 @@ final class SettingsSyncService {
 
     // MARK: - Export
 
-    func exportToCloud() {
+    package func exportToCloud() {
         guard !isApplyingCloudChanges, let url = cloudURL else { return }
         ensureCloudDirectory()
         let snapshot = SyncedSettings.fromDefaults(defaults)
@@ -148,7 +148,7 @@ final class SettingsSyncService {
 
     // MARK: - Import
 
-    func importFromCloudIfNewer() {
+    package func importFromCloudIfNewer() {
         guard let url = cloudURL,
               let cloudData = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(SyncedSettings.self, from: cloudData)
@@ -177,7 +177,7 @@ final class SettingsSyncService {
 
     /// Returns the URL of the settings file inside iCloud Drive, or nil if
     /// iCloud Drive is not available (or on non-macOS platforms).
-    var cloudURL: URL? {
+    package var cloudURL: URL? {
         #if os(macOS)
         let fm          = FileManager.default
         let iCloudDrive = fm.homeDirectoryForCurrentUser

@@ -1,6 +1,6 @@
 import Foundation
 
-enum FileCopyError: LocalizedError {
+package enum FileCopyError: LocalizedError {
     case destinationNotDirectory(URL)
     case sourceMissing(URL)
     case sameSourceAndDestination(URL)
@@ -9,7 +9,7 @@ enum FileCopyError: LocalizedError {
     case copyFailed(source: URL, destination: URL, underlying: Error)
     case moveFailed(source: URL, destination: URL, underlying: Error)
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .destinationNotDirectory(let url):
             return "Destination is not a folder: \(url.path)"
@@ -29,10 +29,11 @@ enum FileCopyError: LocalizedError {
     }
 }
 
-actor FileSystemActor {
+package actor FileSystemActor {
+    package init() {}
     private let fileManager = FileManager.default
 
-    func listDirectory(_ url: URL) async throws -> [FileEntry] {
+    package func listDirectory(_ url: URL) async throws -> [FileEntry] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
         let urls = try fileManager.contentsOfDirectory(
             at: url,
@@ -63,28 +64,28 @@ actor FileSystemActor {
         }
     }
 
-    func conflicts(_ sources: [URL], in destination: URL) -> [URL] {
+    package func conflicts(_ sources: [URL], in destination: URL) -> [URL] {
         sources.filter { source in
             let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
             return fileManager.fileExists(atPath: destinationURL.path)
         }
     }
 
-    func copyItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
+    package func copyItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
         transferItems(sources, to: destination, mode: .copy, policy: policy)
     }
 
-    func moveItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
+    package func moveItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
         transferItems(sources, to: destination, mode: .move, policy: policy)
     }
 
-    func rename(_ url: URL, to newName: String) throws -> URL {
+    package func rename(_ url: URL, to newName: String) throws -> URL {
         let destination = url.deletingLastPathComponent().appendingPathComponent(newName)
         try fileManager.moveItem(at: url, to: destination)
         return destination
     }
 
-    func duplicate(_ url: URL) throws -> URL {
+    package func duplicate(_ url: URL) throws -> URL {
         let ext = url.pathExtension
         let baseName = ext.isEmpty
             ? url.lastPathComponent
@@ -104,16 +105,16 @@ actor FileSystemActor {
         return candidate
     }
 
-    func moveToTrash(_ url: URL) throws {
+    package func moveToTrash(_ url: URL) throws {
         _ = try fileManager.trashItem(at: url, resultingItemURL: nil)
     }
 
-    func createDirectory(at url: URL) throws {
+    package func createDirectory(at url: URL) throws {
         try fileManager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
     }
 
     /// Returns path strings for tab-completion of `text`. Directories get a trailing "/".
-    func pathCompletions(for text: String) -> [String] {
+    package func pathCompletions(for text: String) -> [String] {
         guard text.hasPrefix("/") else { return [] }
 
         let parentPath: String

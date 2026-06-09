@@ -3,17 +3,17 @@ import Foundation
 /// A serialisable keyboard shortcut: physical key code + raw modifier mask.
 /// Platform-specific conveniences (NSEvent init, matches, displayString) live in
 /// KeyBinding+macOS.swift inside DOpusMacOS.
-struct KeyBinding: Codable, Hashable, Sendable {
-    let keyCode: UInt16
+package struct KeyBinding: Codable, Hashable, Sendable {
+    package let keyCode: UInt16
     /// Raw modifier bitmask (NSEvent.ModifierFlags.rawValue on macOS).
-    let modifiers: UInt
+    package let modifiers: UInt
 
-    init(keyCode: UInt16, modifiers: UInt = 0) {
+    package init(keyCode: UInt16, modifiers: UInt = 0) {
         self.keyCode   = keyCode
         self.modifiers = modifiers
     }
 
-    static func keyName(for keyCode: UInt16) -> String {
+    package static func keyName(for keyCode: UInt16) -> String {
         switch keyCode {
         // Function keys
         case 122: return "F1";  case 120: return "F2";  case 99:  return "F3"

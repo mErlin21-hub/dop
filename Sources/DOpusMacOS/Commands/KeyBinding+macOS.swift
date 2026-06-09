@@ -1,3 +1,4 @@
+import DOpusCore
 import AppKit
 
 extension KeyBinding {
@@ -6,11 +7,11 @@ extension KeyBinding {
     /// record with 0 modifiers and match consistently.
     init(event: NSEvent) {
         let stripped: NSEvent.ModifierFlags = [.function, .numericPad]
-        keyCode   = event.keyCode
-        modifiers = event.modifierFlags
+        let mods = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .subtracting(stripped)
             .rawValue
+        self.init(keyCode: event.keyCode, modifiers: mods)
     }
 
     /// Returns true when the binding matches the given key-down event.

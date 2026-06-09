@@ -1,3 +1,4 @@
+import DOpusCore
 import SwiftUI
 
 /// Tier 2 — full expandable operations drawer showing all queued/active/done cards.

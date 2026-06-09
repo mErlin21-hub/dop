@@ -1,3 +1,4 @@
+import DOpusCore
 import SwiftUI
 
 struct TabBarView: View {

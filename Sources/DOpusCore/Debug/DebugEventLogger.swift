@@ -1,19 +1,19 @@
 import Foundation
 import OSLog
 
-actor DebugEventLogger {
-    static let shared = DebugEventLogger()
+package actor DebugEventLogger {
+    package static let shared = DebugEventLogger()
 
     private let iso8601 = ISO8601DateFormatter()
 
     private let logURL: URL
 
-    init() {
+    package init() {
         self.logURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("dopus-debug-events.jsonl")
     }
 
-    func log(category: String, action: String, payload: [String: String] = [:]) async {
+    package func log(category: String, action: String, payload: [String: String] = [:]) async {
         // Always emit to the system log — visible in Console.app and `log stream`
         // regardless of DebugRuntime. Dynamic strings are marked .public so they
         // appear unredacted in development builds.
@@ -40,7 +40,7 @@ actor DebugEventLogger {
         appendLine(data)
     }
 
-    func recentEvents(maxLines: Int) async -> [String] {
+    package func recentEvents(maxLines: Int) async -> [String] {
         guard DebugRuntime.enabled else { return [] }
 
         guard maxLines > 0,
@@ -55,7 +55,7 @@ actor DebugEventLogger {
             .map(String.init)
     }
 
-    func logPath() -> String {
+    package func logPath() -> String {
         guard DebugRuntime.enabled else { return "disabled" }
         return logURL.path
     }

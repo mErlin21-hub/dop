@@ -1,26 +1,26 @@
 import Foundation
 import Network
 
-struct DebugBridgeRequest: Decodable {
-    let command: String
-    let pane: String?
-    let path: String?
-    let max: Int?
+package struct DebugBridgeRequest: Decodable {
+    package let command: String
+    package let pane: String?
+    package let path: String?
+    package let max: Int?
 }
 
-struct DebugBridgeResponse: Encodable {
-    let ok: Bool
-    let message: String
-    let state: [String: String]?
-    let events: [String]?
+package struct DebugBridgeResponse: Encodable {
+    package let ok: Bool
+    package let message: String
+    package let state: [String: String]?
+    package let events: [String]?
 }
 
 @MainActor
-final class DebugBridgeServer {
-    static let shared = DebugBridgeServer()
+package final class DebugBridgeServer {
+    package static let shared = DebugBridgeServer()
 
-    typealias StateProvider = () async -> [String: String]
-    typealias CommandHandler = (DebugBridgeRequest) async -> String
+    package typealias StateProvider = () async -> [String: String]
+    package typealias CommandHandler = (DebugBridgeRequest) async -> String
 
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "dopus.debug.bridge")
@@ -28,13 +28,13 @@ final class DebugBridgeServer {
     private var stateProvider: StateProvider?
     private var commandHandler: CommandHandler?
 
-    func configure(stateProvider: @escaping StateProvider, commandHandler: @escaping CommandHandler) {
+    package func configure(stateProvider: @escaping StateProvider, commandHandler: @escaping CommandHandler) {
         guard DebugRuntime.enabled else { return }
         self.stateProvider = stateProvider
         self.commandHandler = commandHandler
     }
 
-    func start(port: UInt16 = 8787) async {
+    package func start(port: UInt16 = 8787) async {
         guard DebugRuntime.enabled else { return }
         guard listener == nil else { return }
 
@@ -72,7 +72,7 @@ final class DebugBridgeServer {
         }
     }
 
-    func stop() async {
+    package func stop() async {
         guard DebugRuntime.enabled else { return }
         listener?.cancel()
         listener = nil

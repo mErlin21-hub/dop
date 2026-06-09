@@ -3,22 +3,22 @@ import SwiftUI
 
 /// Wraps multiple PaneViewModel tabs for one side of the split view.
 @MainActor
-final class TabbedPane: ObservableObject {
-    @Published var tabs: [PaneViewModel]
-    @Published var activeTabIndex: Int = 0
+package final class TabbedPane: ObservableObject {
+    @Published package var tabs: [PaneViewModel]
+    @Published package var activeTabIndex: Int = 0
 
     private let fileSystem: FileSystemActor
     private let paneLabel: String
 
-    init(initialPath: String, fileSystem: FileSystemActor, paneLabel: String = "") {
+    package init(initialPath: String, fileSystem: FileSystemActor, paneLabel: String = "") {
         self.fileSystem = fileSystem
         self.paneLabel = paneLabel
         self.tabs = [PaneViewModel(initialPath: initialPath, fileSystem: fileSystem, paneLabel: paneLabel)]
     }
 
-    var active: PaneViewModel { tabs[activeTabIndex] }
+    package var active: PaneViewModel { tabs[activeTabIndex] }
 
-    func newTab(path: String? = nil) {
+    package func newTab(path: String? = nil) {
         let p = path ?? active.pathText
         let vm = PaneViewModel(initialPath: p, fileSystem: fileSystem, paneLabel: paneLabel)
         tabs.append(vm)
@@ -26,13 +26,13 @@ final class TabbedPane: ObservableObject {
         Task { await vm.load() }
     }
 
-    func closeTab(at index: Int) {
+    package func closeTab(at index: Int) {
         guard tabs.count > 1 else { return }
         tabs.remove(at: index)
         if activeTabIndex >= tabs.count { activeTabIndex = tabs.count - 1 }
     }
 
-    func switchToTab(_ index: Int) {
+    package func switchToTab(_ index: Int) {
         guard index >= 0, index < tabs.count else { return }
         activeTabIndex = index
     }

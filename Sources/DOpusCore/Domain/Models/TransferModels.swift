@@ -1,10 +1,10 @@
 import Foundation
 
-enum TransferMode: String, CaseIterable, Sendable {
+package enum TransferMode: String, CaseIterable, Sendable {
     case copy
     case move
 
-    var label: String {
+    package var label: String {
         switch self {
         case .copy: return "Copy"
         case .move: return "Move"
@@ -12,13 +12,13 @@ enum TransferMode: String, CaseIterable, Sendable {
     }
 }
 
-enum ConflictPolicy: String, CaseIterable, Sendable {
+package enum ConflictPolicy: String, CaseIterable, Sendable {
     case ask
     case overwrite
     case skip
     case rename
 
-    var label: String {
+    package var label: String {
         switch self {
         case .ask: return "Ask"
         case .overwrite: return "Overwrite"

@@ -3,7 +3,7 @@ import Foundation
 /// Every user-invocable action that can be bound to a key.
 /// ContentView dispatches pane-level commands to PaneViewModel.dispatch(_:);
 /// app-level commands (copy/move/newFolder/rename/trash) are handled in ContentView.
-enum PaneCommand: String, CaseIterable, Identifiable, Codable {
+package enum PaneCommand: String, CaseIterable, Identifiable, Codable {
     // File operations (handled by ContentView — need UI dialogs or dual-pane context)
     case rename
     case copyToOther
@@ -21,9 +21,9 @@ enum PaneCommand: String, CaseIterable, Identifiable, Codable {
     case openSelected
     case quickLook
 
-    var id: String { rawValue }
+    package var id: String { rawValue }
 
-    var label: String {
+    package var label: String {
         switch self {
         case .rename:            return "Rename"
         case .copyToOther:       return "Copy to Other Pane"
@@ -41,7 +41,7 @@ enum PaneCommand: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var category: String {
+    package var category: String {
         switch self {
         case .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash:
             return "File Operations"

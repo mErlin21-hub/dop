@@ -1,3 +1,4 @@
+import DOpusCore
 import Foundation
 import Darwin
 

@@ -1,3 +1,4 @@
+import DOpusCore
 import SwiftUI
 
 /// Modal sheet for editing one button bar slot.

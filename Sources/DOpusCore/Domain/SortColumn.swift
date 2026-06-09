@@ -1,6 +1,6 @@
 import Foundation
 
-enum SortColumn: String, CaseIterable {
+package enum SortColumn: String, CaseIterable {
     case name     = "Name"
     case kind     = "Kind"
     case size     = "Size"

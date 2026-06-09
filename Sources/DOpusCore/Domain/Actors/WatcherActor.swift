@@ -6,7 +6,7 @@ import OSLog
 /// Each `PaneViewModel` owns one `WatcherActor`. Calling `watch(_:onChange:)` replaces
 /// any previous watch. The actor is intentionally simple: it holds at most one active
 /// source at a time, matching the one-directory-per-pane model.
-actor WatcherActor {
+package actor WatcherActor {
 
     private var currentSource: DispatchSourceFileSystemObject?
 
@@ -15,7 +15,7 @@ actor WatcherActor {
     /// Start watching `url`. `onChange` is called on an unspecified background queue
     /// whenever directory contents change (add, remove, rename) or the directory itself
     /// is deleted/renamed. Replaces any previous watch.
-    func watch(_ url: URL, onChange: @Sendable @escaping () -> Void) {
+    package func watch(_ url: URL, onChange: @Sendable @escaping () -> Void) {
         stopCurrent()
         Logger.watcher.info("watching \(url.path, privacy: .public)")
 
@@ -43,7 +43,7 @@ actor WatcherActor {
     }
 
     /// Stop the current watch (if any).
-    func stop() {
+    package func stop() {
         stopCurrent()
     }
 

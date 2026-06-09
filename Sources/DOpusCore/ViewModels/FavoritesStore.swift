@@ -1,16 +1,16 @@
 import Foundation
 
-struct Favorite: Codable, Identifiable, Hashable {
-    var id: UUID = UUID()
-    var name: String
-    var path: String
+package struct Favorite: Codable, Identifiable, Hashable {
+    package var id: UUID = UUID()
+    package var name: String
+    package var path: String
 }
 
 @MainActor
-final class FavoritesStore: ObservableObject {
-    static let shared = FavoritesStore()
+package final class FavoritesStore: ObservableObject {
+    package static let shared = FavoritesStore()
 
-    @Published private(set) var favorites: [Favorite] = []
+    @Published package private(set) var favorites: [Favorite] = []
 
     private let udKey = "settings.favorites"
 
@@ -26,7 +26,7 @@ final class FavoritesStore: ObservableObject {
         }
     }
 
-    func add(path: String) {
+    package func add(path: String) {
         guard !favorites.contains(where: { $0.path == path }) else { return }
         let raw = URL(fileURLWithPath: path).lastPathComponent
         let name = raw.isEmpty ? path : raw
@@ -34,18 +34,18 @@ final class FavoritesStore: ObservableObject {
         save()
     }
 
-    func remove(id: UUID) {
+    package func remove(id: UUID) {
         favorites.removeAll { $0.id == id }
         save()
     }
 
-    func rename(id: UUID, to newName: String) {
+    package func rename(id: UUID, to newName: String) {
         guard let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
         favorites[idx].name = newName
         save()
     }
 
-    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+    package func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         // Manual implementation (Array.move(fromOffsets:toOffset:) requires SwiftUI)
         let moving = source.map { favorites[$0] }
         var result = favorites.enumerated()

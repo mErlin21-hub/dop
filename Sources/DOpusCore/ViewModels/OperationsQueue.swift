@@ -3,41 +3,42 @@ import OSLog
 
 /// Central store for all in-flight and recently completed file/shell operations.
 /// ContentView creates one as @StateObject and passes it down to strip/drawer views.
-@MainActor final class OperationsQueue: ObservableObject {
+@MainActor package final class OperationsQueue: ObservableObject {
+    package init() {}
 
-    @Published private(set) var operations: [FileOperation] = []
+    @Published package private(set) var operations: [FileOperation] = []
 
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var autoDismissTasks: [UUID: Task<Void, Never>] = [:]
 
     // MARK: - Computed helpers
 
-    var isEmpty: Bool { operations.isEmpty }
+    package var isEmpty: Bool { operations.isEmpty }
 
-    var hasRunning: Bool {
+    package var hasRunning: Bool {
         operations.contains { if case .running = $0.state { return true }; return false }
     }
 
-    var firstRunning: FileOperation? {
+    package var firstRunning: FileOperation? {
         operations.first { if case .running = $0.state { return true }; return false }
     }
 
-    var queuedCount: Int {
+    package var queuedCount: Int {
         operations.filter { if case .queued = $0.state { return true }; return false }.count
     }
 
     // MARK: - Mutation
 
-    func add(_ op: FileOperation) {
+    package func add(_ op: FileOperation) {
         Logger.operations.info("queued \(op.kind.label, privacy: .public): \(op.description, privacy: .public)")
         operations.append(op)
     }
 
-    func register(id: UUID, task: Task<Void, Never>) {
+    package func register(id: UUID, task: Task<Void, Never>) {
         tasks[id] = task
     }
 
-    func update(id: UUID, _ transform: (inout FileOperation) -> Void) {
+    package func update(id: UUID, _ transform: (inout FileOperation) -> Void) {
         guard let idx = operations.firstIndex(where: { $0.id == id }) else { return }
         let wasTerminal = operations[idx].state.isTerminal
         transform(&operations[idx])
@@ -55,7 +56,7 @@ import OSLog
         }
     }
 
-    func cancel(id: UUID) {
+    package func cancel(id: UUID) {
         tasks[id]?.cancel()
         tasks.removeValue(forKey: id)
         update(id: id) {
@@ -65,14 +66,14 @@ import OSLog
         // update() triggers scheduleAutoDismiss for the cancelled op
     }
 
-    func dismiss(id: UUID) {
+    package func dismiss(id: UUID) {
         autoDismissTasks[id]?.cancel()
         autoDismissTasks.removeValue(forKey: id)
         operations.removeAll { $0.id == id }
         tasks.removeValue(forKey: id)
     }
 
-    func dismissDone() {
+    package func dismissDone() {
         let done = operations.filter { $0.state.isTerminal }.map(\.id)
         done.forEach {
             autoDismissTasks[$0]?.cancel()

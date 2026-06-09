@@ -1,13 +1,13 @@
 import Foundation
 
-struct CopyProgress: Sendable {
-    let completedItems: Int
-    let totalItems: Int
-    let currentName: String
-    let mode: TransferMode
-    let action: String
+package struct CopyProgress: Sendable {
+    package let completedItems: Int
+    package let totalItems: Int
+    package let currentName: String
+    package let mode: TransferMode
+    package let action: String
 
-    var fraction: Double {
+    package var fraction: Double {
         guard totalItems > 0 else { return 0 }
         return Double(completedItems) / Double(totalItems)
     }

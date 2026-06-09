@@ -1,5 +1,5 @@
 import XCTest
-@testable import DOpus
+@testable import DOpusCore
 import Foundation
 
 final class DOpusTests: XCTestCase {

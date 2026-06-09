@@ -11,21 +11,31 @@ let package = Package(
         .tvOS(.v17)
     ],
     products: [
-        .executable(name: "DOpus", targets: ["DOpus"])
+        .executable(name: "DOpus",    targets: ["DOpusMacOS"]),
+        .executable(name: "DOpusPad", targets: ["DOpusPad"]),
+        .library(name: "DOpusCore",   targets: ["DOpusCore"])
     ],
     targets: [
-        // Single executable that includes both the cross-platform Core layer
-        // (Sources/DOpusCore/) and the macOS-specific layer (Sources/DOpusMacOS/).
-        // The directory split is architectural; a hard module boundary with
-        // package-level access will be added when a second platform target is built.
+        // Cross-platform domain layer — no AppKit/UIKit dependency.
+        .target(
+            name: "DOpusCore",
+            path: "Sources/DOpusCore"
+        ),
+        // macOS application.
         .executableTarget(
-            name: "DOpus",
-            path: "Sources",
-            sources: ["DOpusCore", "DOpusMacOS"]
+            name: "DOpusMacOS",
+            dependencies: ["DOpusCore"],
+            path: "Sources/DOpusMacOS"
+        ),
+        // iPadOS / iOS application.
+        .executableTarget(
+            name: "DOpusPad",
+            dependencies: ["DOpusCore"],
+            path: "Sources/DOpusPad"
         ),
         .testTarget(
             name: "DOpusTests",
-            dependencies: ["DOpus"]
+            dependencies: ["DOpusCore"]
         ),
     ],
     swiftLanguageModes: [.v6]

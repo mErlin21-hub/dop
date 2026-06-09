@@ -1,3 +1,4 @@
+import DOpusCore
 import SwiftUI
 
 /// Tier 1 — always-visible one-line summary of the operations queue.

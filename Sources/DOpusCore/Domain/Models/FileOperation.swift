@@ -1,9 +1,9 @@
 import Foundation
 
 /// Represents a single file or shell operation tracked in the OperationsQueue.
-struct FileOperation: Identifiable, Sendable {
+package struct FileOperation: Identifiable, Sendable {
 
-    enum Kind: Sendable {
+    package enum Kind: Sendable {
         case copy
         case move
         case trash
@@ -12,7 +12,7 @@ struct FileOperation: Identifiable, Sendable {
         case newFolder
         case shell(String)   // expanded command line
 
-        var label: String {
+        package var label: String {
             switch self {
             case .copy:              return "Copy"
             case .move:              return "Move"
@@ -24,7 +24,7 @@ struct FileOperation: Identifiable, Sendable {
             }
         }
 
-        var icon: String {
+        package var icon: String {
             switch self {
             case .copy:      return "doc.on.doc"
             case .move:      return "arrow.right.doc.on.clipboard"
@@ -37,21 +37,21 @@ struct FileOperation: Identifiable, Sendable {
         }
     }
 
-    enum State: Sendable {
+    package enum State: Sendable {
         case queued
         case running
         case completed
         case failed(String)
         case cancelled
 
-        var isTerminal: Bool {
+        package var isTerminal: Bool {
             switch self {
             case .completed, .failed, .cancelled: return true
             default: return false
             }
         }
 
-        var label: String {
+        package var label: String {
             switch self {
             case .queued:        return "Queued"
             case .running:       return "Running"
@@ -62,19 +62,19 @@ struct FileOperation: Identifiable, Sendable {
         }
     }
 
-    let id: UUID
-    let kind: Kind
-    let description: String      // e.g. "3 items → /Volumes/Backup"
-    var state: State
-    var progress: Double?        // nil = indeterminate; 0.0–1.0 otherwise
-    var currentItem: String      // file currently being processed
-    var completedItems: Int
-    var totalItems: Int
-    var output: [String]         // stdout/stderr lines for shell commands
-    var startedAt: Date?
-    var completedAt: Date?
+    package let id: UUID
+    package let kind: Kind
+    package let description: String      // e.g. "3 items → /Volumes/Backup"
+    package var state: State
+    package var progress: Double?        // nil = indeterminate; 0.0–1.0 otherwise
+    package var currentItem: String      // file currently being processed
+    package var completedItems: Int
+    package var totalItems: Int
+    package var output: [String]         // stdout/stderr lines for shell commands
+    package var startedAt: Date?
+    package var completedAt: Date?
 
-    init(kind: Kind, description: String) {
+    package init(kind: Kind, description: String) {
         self.id = UUID()
         self.kind = kind
         self.description = description
