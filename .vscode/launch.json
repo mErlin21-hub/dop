@@ -19,6 +19,26 @@
             "target": "DOpus",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release DOpus"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:DOP}",
+            "name": "Debug DOpusPad",
+            "target": "DOpusPad",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug DOpusPad"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:DOP}",
+            "name": "Release DOpusPad",
+            "target": "DOpusPad",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release DOpusPad"
         }
     ]
 }
