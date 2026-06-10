@@ -11,6 +11,7 @@ struct ContentView: View {
     }
 
     private let fileSystem: FileSystemActor
+    private let commandEngine = CommandEngineActor()
 
     @StateObject private var leftTabs: TabbedPane
     @StateObject private var rightTabs: TabbedPane
@@ -24,6 +25,7 @@ struct ContentView: View {
     @StateObject private var opsQueue = OperationsQueue()
     @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
+    @ObservedObject private var shellVars = ShellVariablesStore.shared
     @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
     @State private var selectedConflictPolicy: ConflictPolicy = .ask
     @State private var showConflictResolver = false
@@ -87,7 +89,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            BottomButtonBar(onTrigger: handleCommand)
+            ButtonBarView(onCommand: handleCommand)
 
             CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
             if drawerExpanded {
@@ -503,19 +505,14 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Unified command dispatch (key monitor + bottom button bar)
+    // MARK: - Unified command dispatch (key monitor + button bar)
 
     func handleCommand(_ cmd: UserCommand) {
         switch cmd {
         case .pane(let paneCmd):
             handlePaneCommand(paneCmd)
         case .shell(let template, let label, let inTerminal):
-            let expanded = expandTemplate(template)
-            if inTerminal {
-                openInTerminalWindow(command: expanded)
-            } else {
-                executeShell(template: expanded, label: label)
-            }
+            handleShellCommand(template: template, label: label, openInTerminal: inTerminal)
         case .navigate(let path):
             Task { await activeSelectedPane.navigate(to: URL(fileURLWithPath: path)) }
         }
@@ -540,81 +537,40 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Shell command execution
+    // MARK: - Shell command execution via CommandEngineActor
 
-    private func expandTemplate(_ template: String) -> String {
+    private func handleShellCommand(template: String, label: String, openInTerminal: Bool) {
         let src = activeSelectedPane
         let dst = activePane == .left ? rightTabs.active : leftTabs.active
-        let selected = src.selectedURLs()
-        var result = template
-        result = result.replacingOccurrences(of: "{f}",  with: selected.first?.lastPathComponent ?? "")
-        result = result.replacingOccurrences(of: "{F}",  with: selected.map(\.lastPathComponent).joined(separator: " "))
-        result = result.replacingOccurrences(of: "{p}",  with: selected.first?.path ?? "")
-        result = result.replacingOccurrences(of: "{P}",  with: selected.map(\.path).joined(separator: " "))
-        result = result.replacingOccurrences(of: "{s}",  with: src.currentURL.path)
-        result = result.replacingOccurrences(of: "{d}",  with: dst.currentURL.path)
-        return result
-    }
+        let selectedEntries = Array(src.entries.filter { src.selectedIDs.contains($0.id) })
 
-    private func openInTerminalWindow(command: String) {
-        // Escape for AppleScript string embedding.
-        let safe = command
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "tell application \"Terminal\"\n  activate\n  do script \"\(safe)\"\nend tell"
-        Logger.operations.info("open-in-terminal: \(command)")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script]
-        try? process.run()
-    }
+        let context = CommandContext(
+            selectedEntries: selectedEntries,
+            sourceDirectory: src.currentURL,
+            destinationDirectory: dst.currentURL,
+            variables: shellVars.variables
+        )
 
-    private func executeShell(template: String, label: String) {
-        var op = FileOperation(kind: .shell(template), description: label.isEmpty ? template : label)
-        op.state = .running
-        op.startedAt = Date()
-        opsQueue.add(op)
-        let opID = op.id
-        let task = Task<Void, Never> {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-c", template]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
+        Task {
             do {
-                let (exitStatus, data) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Int32, Data), Error>) in
-                    process.terminationHandler = { p in
-                        let status = p.terminationStatus
-                        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-                        continuation.resume(returning: (status, output))
-                    }
-                    do {
-                        try process.run()
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
-                }
-                let outputStr = String(data: data, encoding: .utf8) ?? ""
-                let lines = outputStr.components(separatedBy: "\n").filter { !$0.isEmpty }
-                let exitOK = exitStatus == 0
-                await MainActor.run {
-                    opsQueue.update(id: opID) {
-                        $0.output = lines
-                        $0.state = exitOK ? .completed : .failed("Exit \(exitStatus)")
-                        $0.completedAt = Date()
-                    }
-                }
+                var op = try await commandEngine.execute(
+                    .shell(template: template, label: label, openInTerminal: openInTerminal),
+                    context: context
+                )
+                op.startedAt = Date()
+                opsQueue.add(op)
             } catch {
-                await MainActor.run {
-                    opsQueue.update(id: opID) {
-                        $0.state = .failed(error.localizedDescription)
-                        $0.completedAt = Date()
-                    }
-                }
+                Logger.operations.error("shell command failed: \(error.localizedDescription)")
+                let op = FileOperation(
+                    kind: .shell(label.isEmpty ? template : label),
+                    description: label.isEmpty ? template : label
+                )
+                var failed = op
+                failed.state = .failed(error.localizedDescription)
+                failed.completedAt = Date()
+                opsQueue.add(failed)
             }
         }
-        opsQueue.register(id: opID, task: task)
     }
 
     // MARK: - Modal helpers for keyboard-triggered file operations

@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "1.0.0"
+    static let version   = "0.3.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -18,6 +18,15 @@ enum AppVersion {
 
     static let changes = """
         What's new in \(version):
+        • Full Spotlight integration: Fast indexed filename search across filesystem
+        • Content search: Recursive regex-based file content search with context preview
+        • Archive browsing: Browse and extract zip archives as virtual folders
+        • Search UI: Integrated search bar in file pane with filename/content toggle
+        • Search results display: Progressive streaming with line number and context
+        • Command engine with parameter expansion and shell variable support
+        • Function-key button bar (4×10 grid) with persistent user configuration
+        
+        Previous (0.1.x):
         • Source split into DOpusCore (platform-agnostic) and DOpusMacOS layers
         • Platform seam protocols defined (FilePicker, ShellExecutor, SystemOpener, KeyDispatcher)
         • Build date now derived from binary modification time — always accurate

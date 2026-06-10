@@ -12,6 +12,7 @@ struct FileListPaneView: View {
     @State private var lastSelectedID: String?
     @FocusState private var pathFocused: Bool
     @State private var suggestionIndex: Int = -1
+    @State private var showSearch: Bool = false
 
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
@@ -139,6 +140,13 @@ struct FileListPaneView: View {
             HStack(spacing: 8) {
                 TextField("Quick filter", text: $viewModel.quickFilter)
                     .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 200)
+
+                Button(action: { showSearch.toggle() }) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(showSearch ? .accentColor : .secondary)
+                }
+                .help("Toggle Search")
 
                 Spacer()
 
@@ -151,6 +159,15 @@ struct FileListPaneView: View {
                 Text("Bytes: \(ByteCountFormatter.string(fromByteCount: viewModel.totalFileByteCount, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            if showSearch {
+                Divider()
+                    .padding(.vertical, 4)
+                SearchUIView(paneVM: viewModel)
+                    .frame(height: 150)
+                Divider()
+                    .padding(.vertical, 4)
             }
 
             if let errorMessage = viewModel.errorMessage {
@@ -342,8 +359,8 @@ struct FileListPaneView: View {
     }
 
     private func open(_ entry: FileEntry) {
-        if entry.isDirectory {
-            Task { await viewModel.openEntryIfDirectory(entry) }
+        if entry.isDirectory || viewModel.isArchive(entry) {
+            Task { await viewModel.navigateTo(entry.url) }
             return
         }
         NSWorkspace.shared.open(entry.url)

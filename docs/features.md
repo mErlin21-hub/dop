@@ -373,3 +373,53 @@ Button slots now support a fourth type: **Navigate**. The edit sheet shows:
 - Quick-fill buttons: Home, Desktop, Documents, Downloads
 
 Triggering the button navigates the active pane directly to the configured path.
+
+## Search Engine (Phase 3b)
+
+### Content Search
+- Recursive regex-based file content search via **SearchActor**.
+- Search results stream progressively as files are scanned.
+- Results display filename, line number, matched line, and surrounding context.
+- Click any result to navigate the active pane to that file.
+
+### Integrated Search UI
+- Search bar integrated into the file pane (toggled via 🔍 button next to quick filter).
+- Hidden by default to keep the file list uncluttered.
+- Click the magnifying glass icon to expand search pane (160pt height).
+- Dividers visually separate search area from file list.
+- Real-time search with progress indicator.
+- Results list with context preview for content matches.
+- Click any result to navigate to that file.
+- Search collapses when user toggles the button again.
+
+## Archive Support (Phase 3b)
+
+### Archive Browsing
+- Double-click any `.zip` file to browse its contents as a virtual folder.
+- Archive contents appear as a read-only file list (extractable entries show normal icons).
+- Status bar shows `[Archive]` label to indicate archive mode.
+- Navigate back from archive returns to the parent directory.
+
+### Archive Extraction
+- Right-click on archive entries to extract to destination pane.
+- Uses system `ditto` tool for efficient extraction.
+- Supports nested archive exploration (archives within archives).
+
+### Planned Archive Formats
+- `.zip` — fully supported (via `ditto`/`unzip`)
+- `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz` — deferred to Phase 3c (libarchive wrapper)
+- `.7z` — deferred to Phase 3c (libarchive wrapper)
+
+## Shell Command Execution (Phase 2)
+
+### Command Engine
+- Execute shell commands with parameter expansion via **CommandEngineActor**.
+- Token expansion: `{f}` (filename) · `{F}` (all filenames) · `{p}` (path) · `{P}` (all paths) · `{s}` (source dir) · `{d}` (dest dir) · `{n}` (basename) · `{e}` (extension) · `{b}` (basename without ext) · `{~}` (home dir) · `{v:varname}` (shell variable).
+- Shell variables persisted globally via **ShellVariablesStore** (UserDefaults + iCloud sync).
+- Command output captured to operations queue for progress tracking.
+- Optional "Run in Terminal" mode: opens Terminal.app with the command.
+
+### Button Bar Shell Integration
+- Button slots support **Shell** type commands with arbitrary templates.
+- Trigger shell commands via F-key button or custom shortcut.
+- Output streams to the operations queue, visible in the operations drawer.

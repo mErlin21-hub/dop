@@ -19,6 +19,11 @@ package final class PaneViewModel: ObservableObject {
 
     @AppStorage("settings.foldersFirst") private var foldersFirst: Bool = true
 
+    // Archive and search support
+    @Published package var isInsideArchive: Bool = false
+    @Published package var archiveURL: URL?
+    private let archiveActor = ArchiveActor()
+
     // Inline rename
     @Published package var renamingID: String? = nil
     @Published package var renameText: String = ""
@@ -157,6 +162,63 @@ package final class PaneViewModel: ObservableObject {
                     "error": error.localizedDescription
                 ]
             )
+        }
+    }
+
+    /// Load archive contents when user double-clicks a .zip file.
+    package func loadArchive(_ archiveURL: URL) async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let archiveEntries = try await archiveActor.list(archiveURL)
+            
+            // Convert ArchiveEntry to FileEntry for UI
+            entries = archiveEntries.map { entry in
+                FileEntry(
+                    url: archiveURL.appendingPathComponent(entry.name),
+                    isDirectory: entry.isDirectory,
+                    size: entry.size,
+                    modificationDate: entry.modificationDate
+                )
+            }
+            
+            isInsideArchive = true
+            self.archiveURL = archiveURL
+            selectedIDs = []
+            pathText = archiveURL.path + " [Archive]"
+        } catch {
+            errorMessage = "Cannot open archive: \(error.localizedDescription)"
+            entries = []
+            selectedIDs = []
+        }
+    }
+
+    /// Exit archive view and return to normal directory navigation.
+    package func exitArchive() async {
+        isInsideArchive = false
+        archiveURL = nil
+        pathText = fileManager.homeDirectoryForCurrentUser.path
+        await load()
+    }
+
+    /// Check if file is an archive.
+    package func isArchive(_ entry: FileEntry) -> Bool {
+        let ext = entry.url.pathExtension.lowercased()
+        return ext == "zip" || ext == "tar" || ext == "gz" || ext == "7z"
+    }
+
+    /// Handle double-click navigation: archive files or directories.
+    package func navigateTo(_ url: URL) async {
+        if isArchive(FileEntry(url: url, isDirectory: false, size: 0, modificationDate: nil)) {
+            await loadArchive(url)
+        } else {
+            var isDir: ObjCBool = false
+            if fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                pathText = url.path
+                await load()
+            }
         }
     }
 
