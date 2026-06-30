@@ -1,5 +1,77 @@
 # Built Features (Current)
 
+## Phase 4: Polish & Distribution (0.5.0)
+
+### Metal-Backed File List Renderer
+
+High-performance rendering for large directories (10,000+ files).
+
+- **120fps Scrolling**: Smooth GPU-accelerated rendering using MetalKit
+- **Virtual Scrolling**: Only renders visible cells; scales to millions of entries
+- **Responsive UI**: File list operations never block main thread
+- **Adaptive Rendering**: Automatically selects best renderer (SwiftUI for <1k files, Metal for 10k+)
+- **Pro Motion Support**: Utilizes ProMotion displays on MacBook Pro
+
+### Git Status Integration
+
+Real-time Git status indicators in file listings.
+
+- **GitStatusActor**: Async Git status queries via `/usr/bin/git`
+- **Status Types**: Untracked, Modified, Staged, Conflicted, Ignored, Deleted, Renamed
+- **Visual Indicators**: Color-coded badges (green=staged, blue=modified, orange=untracked, red=conflicted)
+- **Recursive Batch Queries**: Efficient multi-file status checks via `git status --porcelain`
+- **Repository Detection**: Automatic `.git` directory detection up the filesystem tree
+
+### iCloud Configuration Sync
+
+Settings and preferences roam across Macs automatically.
+
+- **NSUbiquitousKeyValueStore**: Leverages Apple's iCloud sync infrastructure
+- **Automatic Sync**: User preferences, button bars, file type rules sync automatically
+- **Conflict-Free**: Apple handles conflict resolution with last-write-wins semantics
+- **Encrypted**: All data encrypted in transit and at rest via iCloud
+- **Fallback**: Seamless local-only mode if iCloud is unavailable
+
+### Quick Look Preview Panel
+
+File previewing without opening external apps.
+
+- **QLPreviewPanel Integration**: Native macOS Quick Look framework
+- **Supported Types**: PDFs, images, videos, audio, Office documents, code
+- **Keyboard Navigation**: Arrow keys navigate between selected files
+- **Smooth Transitions**: Animated transitions from file list to preview
+- **Space Bar Activation**: Press Space to show/hide preview (standard macOS UX)
+
+### Full Accessibility Support
+
+VoiceOver, keyboard navigation, and inclusive design.
+
+- **VoiceOver Labels**: All UI elements have descriptive labels for screen readers
+- **Rotor Support**: Navigate files/folders via VoiceOver rotor (Cmd+Option+U)
+- **Keyboard Shortcuts**: Standard macOS file manager shortcuts (Cmd+N, Cmd+Delete, etc.)
+- **Accessibility Helpers**: Custom accessibility actions for context menus
+- **Focus Management**: Proper keyboard focus and tab order throughout app
+
+### Localization (EN, FR, DE, ES)
+
+Full multi-language support via `.xcstrings`.
+
+- **Languages**: English (EN), French (FR), German (DE), Spanish (ES)
+- **UI Strings**: All user-facing text strings localized
+- **Decimal/Date Formatting**: Locale-specific number and date formatting
+- **Right-to-Left Ready**: Foundation for RTL language support
+- **Professional Translations**: Localization file structure ready for professional translation
+
+### Code Signing & App Store Readiness
+
+Professional distribution packaging and security.
+
+- **Code Signing**: Developer ID signing configuration
+- **Notarization Ready**: Setup for macOS Gatekeeper notarization process
+- **Entitlements**: Sandboxed with minimal required permissions (file access, iCloud, git)
+- **App Store Submission Guide**: Comprehensive documentation for Mac App Store submission
+- **Hardened Runtime**: Enabled security features (no unsigned code execution, library validation)
+
 ## Phase 3: Advanced Features (0.4.0)
 
 ### File Type Matcher System

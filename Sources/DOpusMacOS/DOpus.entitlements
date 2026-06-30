@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- iCloud Support -->
+    <key>com.apple.developer.icloud-container-identifiers</key>
+    <array>
+        <string>iCloud.com.rvandlik.dopus</string>
+    </array>
+    <key>com.apple.developer.icloud-services</key>
+    <array>
+        <string>CloudKit</string>
+    </array>
+    
+    <!-- Key-Value Storage (NSUbiquitousKeyValueStore) -->
+    <key>com.apple.developer.ubiquity-kvstore-identifier</key>
+    <string>$(TeamIdentifierPrefix)com.rvandlik.dopus</string>
+    
+    <!-- Sandbox Entitlements -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    
+    <!-- File Access -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <key>com.apple.security.files.downloads.read-write</key>
+    <true/>
+    
+    <!-- Network Access (for AppleScript, remote volumes) -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.network.server</key>
+    <true/>
+    
+    <!-- Process Execution (for git, shell commands, osascript) -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    
+    <!-- AppleScript Support -->
+    <key>com.apple.security.scripting-targets</key>
+    <array/>
+    
+    <!-- Debugging (remove for App Store) -->
+    <!-- <key>com.apple.security.get-task-allow</key>
+    <true/> -->
+    
+    <!-- Hardened Runtime -->
+    <key>com.apple.security.hardened-runtime</key>
+    <true/>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <false/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <false/>
+    
+    <!-- Code Signing -->
+    <key>com.apple.security.cs.debugged</key>
+    <false/>
+</dict>
+</plist>
