@@ -1,76 +1,54 @@
 # Built Features (Current)
 
-## Phase 4: Polish & Distribution (0.5.0)
+## Phase 4: Integration (0.5.1)
 
-### Metal-Backed File List Renderer
-
-High-performance rendering for large directories (10,000+ files).
-
-- **120fps Scrolling**: Smooth GPU-accelerated rendering using MetalKit
-- **Virtual Scrolling**: Only renders visible cells; scales to millions of entries
-- **Responsive UI**: File list operations never block main thread
-- **Adaptive Rendering**: Automatically selects best renderer (SwiftUI for <1k files, Metal for 10k+)
-- **Pro Motion Support**: Utilizes ProMotion displays on MacBook Pro
+This release integrates the Phase 4 features that are actually wired into the app
+and removes experimental scaffolding that was never connected.
 
 ### Git Status Integration
 
 Real-time Git status indicators in file listings.
 
-- **GitStatusActor**: Async Git status queries via `/usr/bin/git`
-- **Status Types**: Untracked, Modified, Staged, Conflicted, Ignored, Deleted, Renamed
-- **Visual Indicators**: Color-coded badges (green=staged, blue=modified, orange=untracked, red=conflicted)
-- **Recursive Batch Queries**: Efficient multi-file status checks via `git status --porcelain`
-- **Repository Detection**: Automatic `.git` directory detection up the filesystem tree
+- **GitStatusActor**: Async Git status queries via `/usr/bin/git` (`package actor`)
+- **Repository Root Mapping**: Uses `git rev-parse --show-toplevel` to map repo-relative paths correctly
+- **Status Types**: Untracked, Modified, Staged, Unmodified, Conflicted, Ignored, Deleted, Renamed, TypeChanged
+- **Git Column**: Dedicated column per pane showing a color-coded `GitStatusBadge`
+- **Batch Queries**: Single `git status --porcelain` per directory, applied on load (toggle via `settings.showGitStatus`)
+- **Graceful Degradation**: Non-Git directories and archives simply show no status
 
-### iCloud Configuration Sync
+### Accessibility
 
-Settings and preferences roam across Macs automatically.
+VoiceOver labels and hints applied directly to the file list UI.
 
-- **NSUbiquitousKeyValueStore**: Leverages Apple's iCloud sync infrastructure
-- **Automatic Sync**: User preferences, button bars, file type rules sync automatically
-- **Conflict-Free**: Apple handles conflict resolution with last-write-wins semantics
-- **Encrypted**: All data encrypted in transit and at rest via iCloud
-- **Fallback**: Seamless local-only mode if iCloud is unavailable
+- **Row Labels**: Each file row exposes a combined accessibility label (name, kind, size) and a hint
+- **Pane Labels**: Each pane container exposes a descriptive label and hint
+- **Standard Shortcuts**: macOS file manager keyboard shortcuts throughout
 
-### Quick Look Preview Panel
+### Quick Look
 
-File previewing without opening external apps.
+Unified preview path for the selected file(s).
 
-- **QLPreviewPanel Integration**: Native macOS Quick Look framework
-- **Supported Types**: PDFs, images, videos, audio, Office documents, code
-- **Keyboard Navigation**: Arrow keys navigate between selected files
-- **Smooth Transitions**: Animated transitions from file list to preview
-- **Space Bar Activation**: Press Space to show/hide preview (standard macOS UX)
+- **Single Entry Point**: `PaneViewModel.quickLook(_:)` invokes `qlmanage` (deduplicated from three call sites)
+- **Space Bar Activation**: Press Space to preview the selection
 
-### Full Accessibility Support
+### Shortcuts & Siri (App Intents)
 
-VoiceOver, keyboard navigation, and inclusive design.
+Functional App Intents callable from the Shortcuts app and Siri.
 
-- **VoiceOver Labels**: All UI elements have descriptive labels for screen readers
-- **Rotor Support**: Navigate files/folders via VoiceOver rotor (Cmd+Option+U)
-- **Keyboard Shortcuts**: Standard macOS file manager shortcuts (Cmd+N, Cmd+Delete, etc.)
-- **Accessibility Helpers**: Custom accessibility actions for context menus
-- **Focus Management**: Proper keyboard focus and tab order throughout app
+- **Copy / Move Files**: Take source paths + destination; drive `FileSystemActor.copyItems` / `moveItems`
+- **Delete Files**: Move paths to Trash via `FileSystemActor.moveToTrash`
+- **Navigate**: Validates a folder, focuses the target pane and navigates the running app (via notification)
+- **Search Files**: Runs a real Spotlight search through `SearchActor.searchSpotlight`, returns matching paths
+- **Create Archive**: Creates a `.zip` via `ArchiveActor.create` (other formats reserved for future work)
 
-### Localization (EN, FR, DE, ES)
+### Removed Experimental Code
 
-Full multi-language support via `.xcstrings`.
+The following unconnected scaffolding from the initial 0.5.0 drop was removed:
 
-- **Languages**: English (EN), French (FR), German (DE), Spanish (ES)
-- **UI Strings**: All user-facing text strings localized
-- **Decimal/Date Formatting**: Locale-specific number and date formatting
-- **Right-to-Left Ready**: Foundation for RTL language support
-- **Professional Translations**: Localization file structure ready for professional translation
-
-### Code Signing & App Store Readiness
-
-Professional distribution packaging and security.
-
-- **Code Signing**: Developer ID signing configuration
-- **Notarization Ready**: Setup for macOS Gatekeeper notarization process
-- **Entitlements**: Sandboxed with minimal required permissions (file access, iCloud, git)
-- **App Store Submission Guide**: Comprehensive documentation for Mac App Store submission
-- **Hardened Runtime**: Enabled security features (no unsigned code execution, library validation)
+- Metal-backed file list renderer (the SwiftUI `Table` handles current scale)
+- Quick Look panel controller (replaced by the unified `qlmanage` path)
+- iCloud configuration sync manager (never wired in)
+- Accessibility helper (replaced by direct accessibility modifiers)
 
 ## Phase 3: Advanced Features (0.4.0)
 

@@ -198,6 +198,9 @@ struct FileListPaneView: View {
                                 Text(entry.name)
                                     .lineLimit(1)
                             }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(accessibilityLabel(for: entry))
+                            .accessibilityHint(entry.isDirectory ? "Folder. Double-tap to open." : "File. Double-tap to open.")
                             .contextMenu {
                                 if entry.isDirectory {
                                     Button("Open Folder") { open(entry) }
@@ -270,6 +273,12 @@ struct FileListPaneView: View {
                         .foregroundStyle(.secondary)
                 }
                 .width(min: 130, ideal: 170)
+
+                TableColumn("Git") { entry in
+                    GitStatusBadge(entry: entry)
+                        .accessibilityLabel(entry.gitStatusText.isEmpty ? "No Git changes" : "Git: \(entry.gitStatusText)")
+                }
+                .width(min: 70, ideal: 110, max: 140)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
@@ -325,6 +334,9 @@ struct FileListPaneView: View {
                 .stroke(isActive ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isActive ? 2 : 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(title.isEmpty ? "File" : title) pane\(isActive ? ", active" : "")")
+        .accessibilityHint("\(viewModel.folderCount) folders, \(viewModel.fileCount) files at \(viewModel.currentURL.lastPathComponent)")
     }
 
     private func pickFolder() -> URL? {
@@ -335,6 +347,17 @@ struct FileListPaneView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Open"
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func accessibilityLabel(for entry: FileEntry) -> String {
+        var parts: [String] = [entry.name, entry.isDirectory ? "folder" : "file"]
+        if !entry.isDirectory {
+            parts.append(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
+        }
+        if let status = entry.gitStatus, status != .unmodified {
+            parts.append("Git \(entry.gitStatusText)")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private var selectedDirectoryEntry: FileEntry? {
@@ -367,12 +390,7 @@ struct FileListPaneView: View {
     }
 
     private func quickLook(_ entry: FileEntry) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
-        process.arguments = ["-p", entry.url.path]
-        process.standardOutput = nil
-        process.standardError = nil
-        try? process.run()
+        viewModel.quickLook(entry)
     }
 
     private func promptRename(_ entry: FileEntry) {

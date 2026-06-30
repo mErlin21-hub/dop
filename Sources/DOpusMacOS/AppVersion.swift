@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.5.0"
+    static let version   = "0.5.1"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,15 +17,16 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Phase 4 Polish:
-        • Metal-backed file list renderer: Smooth 120fps scrolling for 10,000+ files
-        • Git status integration: Real-time Git status indicators (modified, staged, untracked, conflicted)
-        • iCloud config sync: Settings and preferences sync across your Macs
-        • Quick Look preview panel: Integrated file preview without opening apps
-        • Full accessibility: VoiceOver support, keyboard navigation, accessible rotors
-        • Localization: English, French, German, Spanish language support
-        • App Store ready: Code signing, notarization configuration, entitlements
-        
+        What's new in \(version) — Phase 4 Integration:
+        • Git status column: Live per-file Git status (modified, staged, untracked, conflicted, renamed) shown in each pane
+        • Accessibility: VoiceOver labels and hints on file rows and panes
+        • Quick Look: Unified preview path via qlmanage for selected files
+        • Shortcuts & Siri: Functional App Intents — Copy, Move, Delete, Navigate, Search (Spotlight), Create Archive (zip)
+        • Cleanup: Removed unused experimental code (Metal renderer, Quick Look panel controller, iCloud sync stub, accessibility helper)
+
+        Previous (0.5.0):
+        • Phase 4 feature scaffolding
+
         Previous (0.4.0):
         • File Type Matcher system: Custom rules for file type detection
         • Extended archive support: .tar, .tar.gz, .tar.bz2, .tar.xz, .7z

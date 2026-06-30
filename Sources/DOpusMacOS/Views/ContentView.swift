@@ -141,6 +141,14 @@ struct ContentView: View {
         .onAppear {
             installKeyMonitorIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusNavigateIntent)) { note in
+            guard let path = note.userInfo?["path"] as? String else { return }
+            let url = URL(fileURLWithPath: path)
+            let pane = note.userInfo?["pane"] as? String
+            let target = pane == "right" ? rightTabs : leftTabs
+            activePane = pane == "right" ? .right : .left
+            Task { await target.active.navigate(to: url) }
+        }
         .onChange(of: opsQueue.isEmpty) { _, isEmpty in
             if isEmpty { drawerExpanded = false }
         }

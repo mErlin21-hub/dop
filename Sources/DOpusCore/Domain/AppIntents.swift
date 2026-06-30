@@ -40,6 +40,34 @@ struct DOpusAppShortcuts: AppShortcutsProvider {
             shortTitle: "Search Files",
             systemImageName: "magnifyingglass"
         )
+
+        AppShortcut(
+            intent: CreateArchiveIntent(),
+            phrases: ["Create archive in \(.applicationName)", "Compress with \(.applicationName)"],
+            shortTitle: "Create Archive",
+            systemImageName: "archivebox"
+        )
+    }
+}
+
+// MARK: - Intent Notifications
+
+package extension Notification.Name {
+    /// Posted when a NavigateIntent requests a pane change while the app is running.
+    static let dopusNavigateIntent = Notification.Name("DOpusNavigateIntent")
+}
+
+private enum IntentError: Error, CustomLocalizedStringResourceConvertible {
+    case noSources
+    case invalidDestination(String)
+    case operationFailed(String)
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .noSources: return "No source files were provided."
+        case .invalidDestination(let path): return "Invalid destination: \(path)"
+        case .operationFailed(let msg): return "Operation failed: \(msg)"
+        }
     }
 }
 
@@ -47,18 +75,28 @@ struct DOpusAppShortcuts: AppShortcutsProvider {
 
 struct CopyFilesIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Copy Files"
-    nonisolated static let description: IntentDescription = IntentDescription("Copy selected files to destination")
-    nonisolated static let openAppWhenRun: Bool = true
+    nonisolated static let description = IntentDescription("Copy files to a destination folder")
+    nonisolated static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "Destination Path", description: "Path where files will be copied")
+    @Parameter(title: "Source Files", description: "Files or folders to copy")
+    var sourcePaths: [String]
+
+    @Parameter(title: "Destination Path", description: "Folder where files will be copied")
     var destinationPath: String
 
-    @Parameter(title: "Preserve Hierarchy", description: "Maintain folder structure", default: true)
-    var preserveHierarchy: Bool
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        guard !sources.isEmpty else { throw IntentError.noSources }
+        let destination = URL(fileURLWithPath: destinationPath)
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with FileSystemActor
-        return .result(value: "Files copied successfully")
+        let fileSystem = FileSystemActor()
+        do {
+            let stream = await fileSystem.copyItems(sources, to: destination, policy: .overwrite)
+            for try await _ in stream {}
+        } catch {
+            throw IntentError.operationFailed(error.localizedDescription)
+        }
+        return .result(value: "Copied \(sources.count) item(s) to \(destination.lastPathComponent)")
     }
 }
 
@@ -66,15 +104,28 @@ struct CopyFilesIntent: AppIntent {
 
 struct MoveFilesIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Move Files"
-    nonisolated static let description: IntentDescription = IntentDescription("Move selected files to destination")
-    nonisolated static let openAppWhenRun: Bool = true
+    nonisolated static let description = IntentDescription("Move files to a destination folder")
+    nonisolated static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "Destination Path", description: "Path where files will be moved")
+    @Parameter(title: "Source Files", description: "Files or folders to move")
+    var sourcePaths: [String]
+
+    @Parameter(title: "Destination Path", description: "Folder where files will be moved")
     var destinationPath: String
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with FileSystemActor
-        return .result(value: "Files moved successfully")
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        guard !sources.isEmpty else { throw IntentError.noSources }
+        let destination = URL(fileURLWithPath: destinationPath)
+
+        let fileSystem = FileSystemActor()
+        do {
+            let stream = await fileSystem.moveItems(sources, to: destination, policy: .overwrite)
+            for try await _ in stream {}
+        } catch {
+            throw IntentError.operationFailed(error.localizedDescription)
+        }
+        return .result(value: "Moved \(sources.count) item(s) to \(destination.lastPathComponent)")
     }
 }
 
@@ -82,15 +133,27 @@ struct MoveFilesIntent: AppIntent {
 
 struct DeleteFilesIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Delete Files"
-    nonisolated static let description: IntentDescription = IntentDescription("Delete selected files")
-    nonisolated static let openAppWhenRun: Bool = true
+    nonisolated static let description = IntentDescription("Move files to the Trash")
+    nonisolated static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "Secure Delete", description: "Securely overwrite before deleting", default: false)
-    var secureDelete: Bool
+    @Parameter(title: "Files", description: "Files or folders to delete")
+    var paths: [String]
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with FileSystemActor
-        return .result(value: "Files deleted successfully")
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        guard !urls.isEmpty else { throw IntentError.noSources }
+
+        let fileSystem = FileSystemActor()
+        var trashed = 0
+        for url in urls {
+            do {
+                try await fileSystem.moveToTrash(url)
+                trashed += 1
+            } catch {
+                throw IntentError.operationFailed("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return .result(value: "Moved \(trashed) item(s) to Trash")
     }
 }
 
@@ -98,58 +161,104 @@ struct DeleteFilesIntent: AppIntent {
 
 struct NavigateIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Navigate"
-    nonisolated static let description: IntentDescription = IntentDescription("Navigate to folder in DOpus")
+    nonisolated static let description = IntentDescription("Open a folder in DOpus")
     nonisolated static let openAppWhenRun: Bool = true
 
-    @Parameter(title: "Path", description: "Path to navigate to")
+    @Parameter(title: "Path", description: "Folder to open")
     var path: String
 
-    @Parameter(title: "Pane", description: "Target pane (Left or Right)", default: "Left")
-    var pane: String
+    @Parameter(title: "Pane", description: "Target pane", default: .left)
+    var pane: PaneChoice
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with PaneViewModel
-        return .result(value: "Navigated to \(path)")
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let url = URL(fileURLWithPath: path)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            throw IntentError.invalidDestination(path)
+        }
+
+        // Persist so the target pane restores this path; also notify a running app.
+        UserDefaults.standard.set(url.path, forKey: "pane.\(pane.rawValue).path")
+        await MainActor.run {
+            NotificationCenter.default.post(
+                name: .dopusNavigateIntent,
+                object: nil,
+                userInfo: ["path": url.path, "pane": pane.rawValue]
+            )
+        }
+        return .result(value: "Opened \(url.lastPathComponent) in \(pane.rawValue) pane")
     }
+}
+
+enum PaneChoice: String, AppEnum {
+    case left
+    case right
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Pane")
+    static let caseDisplayRepresentations: [PaneChoice: DisplayRepresentation] = [
+        .left: "Left",
+        .right: "Right"
+    ]
 }
 
 // MARK: - Search Files Intent
 
 struct SearchFilesIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Search Files"
-    nonisolated static let description: IntentDescription = IntentDescription("Search for files in DOpus")
-    nonisolated static let openAppWhenRun: Bool = true
+    nonisolated static let description = IntentDescription("Search for files with Spotlight")
+    nonisolated static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "Query", description: "Search term or pattern")
+    @Parameter(title: "Query", description: "Search term")
     var query: String
 
-    @Parameter(title: "Scope", description: "Search location", default: "Home")
+    @Parameter(title: "Scope", description: "Folder to search in", default: "~")
     var scope: String
 
-    @Parameter(title: "Search Type", description: "Filename or Content", default: "Filename")
-    var searchType: String
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<[String]> {
+        let scopePath = (scope as NSString).expandingTildeInPath
+        let scopeURL = URL(fileURLWithPath: scopePath)
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with SearchActor
-        return .result(value: "Found files matching '\(query)'")
+        let search = SearchActor()
+        var results: [String] = []
+        do {
+            for try await entry in search.searchSpotlight(query: query, in: scopeURL) {
+                results.append(entry.url.path)
+                if results.count >= 50 { break }
+            }
+        } catch is CancellationError {
+            // Partial results are acceptable.
+        } catch {
+            throw IntentError.operationFailed(error.localizedDescription)
+        }
+        return .result(value: results)
     }
 }
 
-// MARK: - Archive Intent
+// MARK: - Create Archive Intent
 
 struct CreateArchiveIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Create Archive"
-    nonisolated static let description: IntentDescription = IntentDescription("Create archive from selected files")
-    nonisolated static let openAppWhenRun: Bool = true
+    nonisolated static let description = IntentDescription("Create a zip archive from files")
+    nonisolated static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "Format", description: "Archive format (zip, tar, 7z)", default: "zip")
-    var format: String
+    @Parameter(title: "Source Files", description: "Files or folders to archive")
+    var sourcePaths: [String]
 
-    @Parameter(title: "Destination", description: "Archive save location")
+    @Parameter(title: "Destination", description: "Path for the new archive (.zip)")
     var destination: String
 
-    nonisolated func perform() async throws -> some IntentResult {
-        // Implementation coordinated with ArchiveActor
-        return .result(value: "Archive created at \(destination)")
+    nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        guard !sources.isEmpty else { throw IntentError.noSources }
+        let destinationURL = URL(fileURLWithPath: destination)
+
+        let archive = ArchiveActor()
+        do {
+            try await archive.create(at: destinationURL, format: .zip, from: sources)
+        } catch {
+            throw IntentError.operationFailed(error.localizedDescription)
+        }
+        return .result(value: "Created archive \(destinationURL.lastPathComponent)")
     }
 }
+

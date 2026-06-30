@@ -18,11 +18,13 @@ package final class PaneViewModel: ObservableObject {
     @Published package var sortDescriptors: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, order: .forward)]
 
     @AppStorage("settings.foldersFirst") private var foldersFirst: Bool = true
+    @AppStorage("settings.showGitStatus") private var showGitStatus: Bool = true
 
     // Archive and search support
     @Published package var isInsideArchive: Bool = false
     @Published package var archiveURL: URL?
     private let archiveActor = ArchiveActor()
+    private let gitStatusActor = GitStatusActor()
 
     // Inline rename
     @Published package var renamingID: String? = nil
@@ -137,6 +139,7 @@ package final class PaneViewModel: ObservableObject {
             let url = currentURL
             entries = try await fileSystem.listDirectory(url)
             selectedIDs = []
+            await applyGitStatus(for: url)
             await DebugEventLogger.shared.log(
                 category: "pane",
                 action: "load-success",
@@ -162,6 +165,20 @@ package final class PaneViewModel: ObservableObject {
                     "error": error.localizedDescription
                 ]
             )
+        }
+    }
+
+    /// Enrich currently loaded entries with Git working-tree status.
+    /// No-op when disabled, inside an archive, outside a repo, or git is unavailable.
+    private func applyGitStatus(for url: URL) async {
+        guard showGitStatus, !isInsideArchive else { return }
+        let statuses = await gitStatusActor.getStatuses(in: url)
+        guard !statuses.isEmpty, currentURL == url else { return }
+        entries = entries.map { entry in
+            guard let status = statuses[entry.url.standardizedFileURL] else { return entry }
+            var updated = entry
+            updated.gitStatus = status
+            return updated
         }
     }
 
@@ -437,6 +454,11 @@ package final class PaneViewModel: ObservableObject {
 
     package func quickLookSelected() {
         guard let entry = selectedEntry else { return }
+        quickLook(entry)
+    }
+
+    /// Preview a file with macOS Quick Look (`qlmanage`).
+    package func quickLook(_ entry: FileEntry) {
         #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
