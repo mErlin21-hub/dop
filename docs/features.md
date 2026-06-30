@@ -1,5 +1,67 @@
 # Built Features (Current)
 
+## Phase 3: Advanced Features (0.4.0)
+
+### File Type Matcher System
+
+Custom file type rules enable powerful file handling automation.
+
+- **FileTypeRule**: Define rules with conditions (UTType, filename glob, size range, date range) and actions
+- **Condition Types**: Match by content type, filename pattern (*.pdf), extension, file size, or modification date
+- **Actions**: Open with specific app, run custom command, show Quick Look, or treat as archive
+- **Priority System**: Rules evaluated top-to-bottom; custom rules override defaults
+- **Archive Detection**: Automatic `.zip`, `.tar`, `.7z` detection with custom type matching
+- **Persistent Configuration**: Rules stored in UserDefaults and synced via iCloud
+
+### Extended Archive Support (.tar, .7z, and More)
+
+ArchiveActor now handles multiple formats beyond .zip.
+
+- **Formats Supported**: `.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.7z`
+- **List & Extract**: Browse archive contents without extracting; selective extraction
+- **System Tools**: Uses `/usr/bin/tar` and `/usr/bin/7z` (no external dependencies)
+- **Progressive Streaming**: File entries yield as they arrive; no wait for full scan
+- **Transparent Browsing**: Archives appear as virtual folders; double-click to enter
+
+### Full Spotlight Integration (MDQuery)
+
+Search indexed filesystem at macOS Spotlight speed.
+
+- **Fast Search**: System-wide search by filename, metadata, and indexed content
+- **MDQuery Integration**: Leverages macOS Spotlight daemon for instant results  
+- **Async Streaming**: Results yield progressively via `AsyncThrowingStream`
+- **Metadata Extraction**: Access file size, modification date, content type from index
+- **Whole-Volume Search**: Search any mounted volume or scoped directory
+
+### ScriptingBridgeActor
+
+Expose DOpus to external automation tools.
+
+- **AppleScript Support**: Execute AppleScript via `osascript`; dictionary-driven interface
+- **JXA (JavaScript for Automation)**: Run JavaScript automation scripts
+- **Shell Command Execution**: Execute shell commands with captured output and error handling
+- **Async Friendly**: All scripting operations run async without blocking UI
+
+### AppIntents Integration
+
+DOpus commands exposed to macOS Shortcuts, Siri, and Automations.
+
+- **Shortcuts App**: Every DOpus command available as a Shortcuts action
+- **Siri Support**: Voice control for common operations ("Open folder in DOpus")
+- **Focus Filters**: Add DOpus automation to Focus modes and automations
+- **Intents Included**: Copy, Move, Delete, Navigate, Search, Create Archive
+- **Extensible**: New intents auto-available in Shortcuts without app restart
+
+### Settings Panels (Expanded)
+
+Two new configuration sections in Settings window.
+
+- **File Types Panel**: Browse custom rules, add new type matchers, configure archive handling
+- **Scripting Panel**: View AppleScript dictionary, Shortcuts integration status, manage environment variables
+- **Archive Format Configuration**: Select supported formats, password-protected archive options
+
+## Phase 1–2 Features (Below)
+
 ## App Icon
 
 Custom "Two Panes" icon rendered at runtime via Core Graphics — no `.app` bundle

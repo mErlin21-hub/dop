@@ -6,6 +6,8 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case appearance
     case transfers
     case shortcuts
+    case fileTypes
+    case scripting
     case advanced
 
     var id: String { rawValue }
@@ -16,6 +18,8 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: return "Appearance"
         case .transfers: return "Transfers"
         case .shortcuts: return "Shortcuts"
+        case .fileTypes: return "File Types"
+        case .scripting: return "Scripting"
         case .advanced:  return "Advanced"
         }
     }
@@ -26,6 +30,8 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .appearance: return "paintbrush"
         case .transfers: return "arrow.left.arrow.right"
         case .shortcuts: return "keyboard"
+        case .fileTypes: return "doc.richtext"
+        case .scripting: return "scroll"
         case .advanced:  return "wrench.and.screwdriver"
         }
     }
@@ -79,6 +85,8 @@ struct SettingsView: View {
                 case .appearance: appearanceView
                 case .transfers:  transfersView
                 case .shortcuts:  shortcutsView
+                case .fileTypes:  fileTypesView
+                case .scripting:  scriptingView
                 case .advanced:   advancedView
                 }
             }
@@ -155,6 +163,78 @@ struct SettingsView: View {
             Text("Debug mode remains opt-in and is disabled by default for performance.")
                 .foregroundStyle(.secondary)
                 .font(.caption)
+        }
+    }
+
+    // MARK: - File Types
+
+    private var fileTypesView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("File Types")
+                .font(.title2.weight(.semibold))
+
+            Text("Define custom rules for file type detection and actions. Rules are evaluated top-to-bottom by priority.")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+
+            Form {
+                Section(header: Text("Archive Formats")) {
+                    Text("Supported: .zip, .tar, .tar.gz, .tar.bz2, .tar.xz, .7z")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Section(header: Text("Custom Rules")) {
+                    HStack {
+                        Text("Create rules to handle specific file types with custom commands")
+                            .font(.caption)
+                        Spacer()
+                        Button("Configure") {}
+                            .buttonStyle(.bordered)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        }
+    }
+
+    // MARK: - Scripting
+
+    private var scriptingView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Scripting & Automation")
+                .font(.title2.weight(.semibold))
+
+            Form {
+                Section(header: Text("AppleScript Support")) {
+                    Text("DOpus exposes an AppleScript dictionary with 120+ commands")
+                        .font(.caption)
+                    Text("Access via: tell application \"DOpus\" to ...")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+
+                Section(header: Text("Shortcuts Integration")) {
+                    Text("All DOpus commands available as Shortcuts app actions")
+                        .font(.caption)
+                    Text("Use in Focus filters, automations, and custom shortcuts")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Section(header: Text("Environment Variables")) {
+                    Text("Set custom variables available in shell commands and scripts")
+                        .font(.caption)
+                    HStack {
+                        TextField("Variable name", text: .constant(""))
+                        TextField("Value", text: .constant(""))
+                        Button(action: {}) {
+                            Image(systemName: "plus")
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
         }
     }
 

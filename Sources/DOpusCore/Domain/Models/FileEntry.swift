@@ -1,10 +1,12 @@
 import Foundation
+import UniformTypeIdentifiers
 
 package struct FileEntry: Identifiable, Hashable, Sendable {
     package let url: URL
     package let isDirectory: Bool
     package let size: Int64
     package let modificationDate: Date?
+    package let contentType: UTType
 
     package var id: String { url.path }
     package var name: String { url.lastPathComponent }
@@ -27,6 +29,20 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
 
     /// Non-optional date for use in sort comparators (nil → .distantPast).
     package var sortableModificationDate: Date { modificationDate ?? .distantPast }
+
+    package init(
+        url: URL,
+        isDirectory: Bool,
+        size: Int64,
+        modificationDate: Date?,
+        contentType: UTType = .data
+    ) {
+        self.url = url
+        self.isDirectory = isDirectory
+        self.size = size
+        self.modificationDate = modificationDate
+        self.contentType = contentType
+    }
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()

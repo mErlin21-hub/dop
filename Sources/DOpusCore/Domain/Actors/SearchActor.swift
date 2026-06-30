@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import CoreServices
 
 /// Represents a line match from content search with surrounding context.
 package struct SearchMatch: Sendable {
@@ -181,5 +182,111 @@ package actor SearchActor {
         }
 
         return context
+    }
+
+    // MARK: - Spotlight search
+
+    /// Search using macOS Spotlight (Metadata Query).
+    /// Searches by filename and metadata (kind, dates, tags, etc).
+    /// Much faster than recursive scanning for indexed volumes.
+    package nonisolated func searchSpotlight(
+        query: String,
+        in scope: URL
+    ) -> AsyncThrowingStream<FileEntry, Error> {
+        AsyncThrowingStream { continuation in
+            Task.detached(priority: .userInitiated) { [weak self] in
+                do {
+                    guard let self else {
+                        continuation.finish(throwing: CancellationError())
+                        return
+                    }
+
+                    // Build MDQuery predicate
+                    let predicate = buildSpotlightPredicate(query: query)
+                    await self.performSpotlightSearch(
+                        predicate: predicate,
+                        scope: scope,
+                        continuation: continuation
+                    )
+
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
+    private nonisolated func buildSpotlightPredicate(query: String) -> String {
+        // Build predicate for filename and content matching
+        // Spotlight predicates: kMDItemFSName, kMDItemContentType, kMDItemTextContent
+        let escaped = query.replacingOccurrences(of: "\"", with: "\\\"")
+        return "(kMDItemFSName == '\(escaped)'cd || kMDItemTextContent == '\(escaped)'cd)"
+    }
+
+    private func performSpotlightSearch(
+        predicate: String,
+        scope: URL,
+        continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
+    ) async {
+        let mdQuery = NSMetadataQuery()
+        mdQuery.predicate = NSPredicate(format: predicate)
+        mdQuery.searchScopes = [scope.path]
+
+        let notificationCenter = NotificationCenter.default
+        var updateObserver: NSObjectProtocol?
+        var finishObserver: NSObjectProtocol?
+
+        updateObserver = notificationCenter.addObserver(
+            forName: NSNotification.Name.NSMetadataQueryDidUpdate,
+            object: mdQuery,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            mdQuery.disableUpdates()
+
+            for i in 0..<mdQuery.resultCount {
+                guard let item = mdQuery.result(at: i) as? NSMetadataItem else { continue }
+                
+                // Extract data from item on main thread immediately
+                guard let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
+                let url = URL(fileURLWithPath: path)
+                let size = (item.value(forAttribute: kMDItemFSSize as String) as? NSNumber) ?? 0
+                let modDate = (item.value(forAttribute: kMDItemContentModificationDate as String) as? Date) ?? Date()
+
+                var isDir: ObjCBool = false
+                fileManager.fileExists(atPath: path, isDirectory: &isDir)
+
+                let fileEntry = FileEntry(
+                    url: url,
+                    isDirectory: isDir.boolValue,
+                    size: size.int64Value,
+                    modificationDate: modDate
+                )
+                
+                continuation.yield(fileEntry)
+            }
+
+            mdQuery.enableUpdates()
+        }
+
+        finishObserver = notificationCenter.addObserver(
+            forName: NSNotification.Name.NSMetadataQueryDidFinishGathering,
+            object: mdQuery,
+            queue: .main
+        ) { _ in
+            mdQuery.stop()
+            if let obs = updateObserver { notificationCenter.removeObserver(obs) }
+            if let obs = finishObserver { notificationCenter.removeObserver(obs) }
+        }
+
+        mdQuery.start()
+
+        // Give Spotlight time to search
+        try? await Task.sleep(for: .seconds(5))
+
+        mdQuery.stop()
+        if let obs = updateObserver { notificationCenter.removeObserver(obs) }
+        if let obs = finishObserver { notificationCenter.removeObserver(obs) }
     }
 }

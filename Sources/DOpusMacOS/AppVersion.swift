@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.3.0"
+    static let version   = "0.4.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,23 +17,22 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version):
-        • Full Spotlight integration: Fast indexed filename search across filesystem
+        What's new in \(version) — Phase 3 Complete:
+        • File Type Matcher system: Define custom rules for file type detection (UTType, glob, size, date)
+        • Extended archive support: .tar, .tar.gz, .tar.bz2, .tar.xz, .7z (in addition to .zip)
+        • Full Spotlight integration: System-wide metadata search via NSMetadataQuery
+        • ScriptingBridgeActor: AppleScript, JXA, and shell command execution
+        • AppIntents framework: All DOpus commands available in Shortcuts app and Siri
+        • Settings panels: File Types, Scripting, Archive format configuration
+        • Archiving actions: Create archives in multiple formats from selected files
+        
+        Previous (0.3.0):
+        • Spotlight integration: Fast indexed filename search across filesystem
         • Content search: Recursive regex-based file content search with context preview
         • Archive browsing: Browse and extract zip archives as virtual folders
         • Search UI: Integrated search bar in file pane with filename/content toggle
-        • Search results display: Progressive streaming with line number and context
         • Command engine with parameter expansion and shell variable support
         • Function-key button bar (4×10 grid) with persistent user configuration
-        
-        Previous (0.1.x):
-        • Source split into DOpusCore (platform-agnostic) and DOpusMacOS layers
-        • Platform seam protocols defined (FilePicker, ShellExecutor, SystemOpener, KeyDispatcher)
-        • Build date now derived from binary modification time — always accurate
-        • Shell commands use async terminationHandler — no longer block cooperative threads
-        • SettingsSyncService.cloudURL is now a pure computed property
-        • ButtonSlot data model moved to cross-platform Core layer
-        • Code review fixes: thread safety, formatting, side-effect free properties
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).

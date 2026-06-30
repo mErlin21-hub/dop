@@ -81,9 +81,16 @@ package actor ArchiveActor {
         switch ext {
         case "zip":
             return try listZipArchive(archiveURL)
-        case "tar", "gz", "bz2", "xz", "7z":
-            logger.warning("archive format not yet supported: \(ext)")
-            return []
+        case "tar":
+            return try listTarArchive(archiveURL)
+        case "gz", "tgz":
+            return try listTarGzArchive(archiveURL)
+        case "bz2", "tbz2", "tbz":
+            return try listTarBz2Archive(archiveURL)
+        case "xz", "txz":
+            return try listTarXzArchive(archiveURL)
+        case "7z":
+            return try list7zArchive(archiveURL)
         default:
             throw ArchiveError.unsupportedFormat(ext)
         }
@@ -104,6 +111,16 @@ package actor ArchiveActor {
         switch ext {
         case "zip":
             try extractZipArchive(from: archiveURL, to: destination, entries: entries)
+        case "tar":
+            try extractTarArchive(from: archiveURL, to: destination)
+        case "gz", "tgz":
+            try extractTarGzArchive(from: archiveURL, to: destination)
+        case "bz2", "tbz2", "tbz":
+            try extractTarBz2Archive(from: archiveURL, to: destination)
+        case "xz", "txz":
+            try extractTarXzArchive(from: archiveURL, to: destination)
+        case "7z":
+            try extract7zArchive(from: archiveURL, to: destination, password: password)
         default:
             logger.warning("archive extraction not yet supported for: \(ext)")
             throw ArchiveError.unsupportedFormat(ext)
@@ -208,5 +225,233 @@ package actor ArchiveActor {
         }
 
         logger.debug("successfully created archive: \(destinationURL.path)")
+    }
+
+    // MARK: - TAR implementation
+
+    private func listTarArchive(_ url: URL) throws -> [ArchiveEntry] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-tf", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        return parseTarListing(output)
+    }
+
+    private func listTarGzArchive(_ url: URL) throws -> [ArchiveEntry] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-tzf", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        return parseTarListing(output)
+    }
+
+    private func listTarBz2Archive(_ url: URL) throws -> [ArchiveEntry] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-tjf", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        return parseTarListing(output)
+    }
+
+    private func listTarXzArchive(_ url: URL) throws -> [ArchiveEntry] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-tJf", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        return parseTarListing(output)
+    }
+
+    private func list7zArchive(_ url: URL) throws -> [ArchiveEntry] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/7z")
+        process.arguments = ["l", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+
+        return parse7zListing(output)
+    }
+
+    private func parseTarListing(_ output: String) -> [ArchiveEntry] {
+        var entries: [ArchiveEntry] = []
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: true)
+
+        for line in lines {
+            let path = String(line).trimmingCharacters(in: .whitespaces)
+            guard !path.isEmpty else { continue }
+
+            let isDir = path.hasSuffix("/")
+            let name = URL(fileURLWithPath: path).lastPathComponent
+
+            entries.append(ArchiveEntry(
+                path: path,
+                name: isDir ? String(name.dropLast()) : name,
+                size: 0,
+                compressedSize: 0,
+                modificationDate: Date(),
+                isDirectory: isDir
+            ))
+        }
+
+        return entries
+    }
+
+    private func parse7zListing(_ output: String) -> [ArchiveEntry] {
+        var entries: [ArchiveEntry] = []
+        let lines = output.split(separator: "\n")
+        var foundHeader = false
+
+        for line in lines {
+            let lineStr = String(line).trimmingCharacters(in: .whitespaces)
+
+            // Look for the header line that starts listing
+            if lineStr.contains("---") && lineStr.contains("----") {
+                foundHeader = true
+                continue
+            }
+
+            if !foundHeader || lineStr.isEmpty { continue }
+
+            // Parse 7z list output (Date Time Attr Size CompressedSize Name)
+            let parts = lineStr.split(separator: " ", maxSplits: 6, omittingEmptySubsequences: true)
+            guard parts.count >= 6 else { continue }
+
+            let name = String(parts.last ?? "")
+            if name == "." || name == ".." { continue }
+
+            let sizeStr = String(parts[4])
+            let size = Int64(sizeStr) ?? 0
+            let isDir = name.hasSuffix("/")
+
+            entries.append(ArchiveEntry(
+                path: name,
+                name: isDir ? String(name.dropLast()) : name,
+                size: size,
+                compressedSize: 0,
+                modificationDate: Date(),
+                isDirectory: isDir
+            ))
+        }
+
+        return entries
+    }
+
+    private func extractTarArchive(from archiveURL: URL, to destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-xf", archiveURL.path, "-C", destination.path]
+
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            throw ArchiveError.extractionFailed("tar exited with code \(process.terminationStatus)")
+        }
+
+        logger.debug("successfully extracted tar archive")
+    }
+
+    private func extractTarGzArchive(from archiveURL: URL, to destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-xzf", archiveURL.path, "-C", destination.path]
+
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            throw ArchiveError.extractionFailed("tar -xzf exited with code \(process.terminationStatus)")
+        }
+
+        logger.debug("successfully extracted tar.gz archive")
+    }
+
+    private func extractTarBz2Archive(from archiveURL: URL, to destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-xjf", archiveURL.path, "-C", destination.path]
+
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            throw ArchiveError.extractionFailed("tar -xjf exited with code \(process.terminationStatus)")
+        }
+
+        logger.debug("successfully extracted tar.bz2 archive")
+    }
+
+    private func extractTarXzArchive(from archiveURL: URL, to destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        process.arguments = ["-xJf", archiveURL.path, "-C", destination.path]
+
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            throw ArchiveError.extractionFailed("tar -xJf exited with code \(process.terminationStatus)")
+        }
+
+        logger.debug("successfully extracted tar.xz archive")
+    }
+
+    private func extract7zArchive(from archiveURL: URL, to destination: URL, password: String?) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/7z")
+
+        var args = ["x", "-o" + destination.path]
+        if let pwd = password {
+            args.append("-p" + pwd)
+        }
+        args.append(archiveURL.path)
+
+        process.arguments = args
+
+        try process.run()
+        process.waitUntilExit()
+
+        if process.terminationStatus != 0 {
+            throw ArchiveError.extractionFailed("7z exited with code \(process.terminationStatus)")
+        }
+
+        logger.debug("successfully extracted 7z archive")
     }
 }
