@@ -25,13 +25,15 @@ let package = Package(
         .executableTarget(
             name: "DOpusMacOS",
             dependencies: ["DOpusCore"],
-            path: "Sources/DOpusMacOS"
+            path: "Sources/DOpusMacOS",
+            exclude: ["DOpus.entitlements"]
         ),
         // iPadOS / iOS application.
         .executableTarget(
             name: "DOpusPad",
             dependencies: ["DOpusCore"],
-            path: "Sources/DOpusPad"
+            path: "Sources/DOpusPad",
+            exclude: ["DOpusPad.entitlements", "Info.plist"]
         ),
         .testTarget(
             name: "DOpusTests",

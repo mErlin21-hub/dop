@@ -1,0 +1,96 @@
+import XCTest
+@testable import DOpusCore
+import Foundation
+
+final class SearchActorTests: XCTestCase {
+
+    private func makeTempDir(_ prefix: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dopus-search-\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func write(_ text: String, to url: URL) {
+        FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8))
+    }
+
+    // MARK: - Content search
+
+    func testSearchContentFindsMatchingLine() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("content")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("line one\nneedle here\nline three\n", to: root.appendingPathComponent("a.txt"))
+        write("nothing to see\n", to: root.appendingPathComponent("b.txt"))
+
+        var matches: [SearchMatch] = []
+        for try await match in actor.searchContent(pattern: "needle", in: root) {
+            matches.append(match)
+        }
+
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertEqual(matches.first?.file.name, "a.txt")
+        XCTAssertEqual(matches.first?.lineNumber, 2)
+        XCTAssertTrue(matches.first?.lineText.contains("needle") ?? false)
+    }
+
+    func testSearchContentIsCaseInsensitiveByDefault() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("caseinsensitive")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("Hello World\n", to: root.appendingPathComponent("greet.txt"))
+
+        var count = 0
+        for try await _ in actor.searchContent(pattern: "hello", in: root) {
+            count += 1
+        }
+        XCTAssertEqual(count, 1)
+    }
+
+    func testSearchContentCaseSensitiveExcludesMismatch() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("casesensitive")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("Hello World\n", to: root.appendingPathComponent("greet.txt"))
+
+        var count = 0
+        let options = SearchOptions(caseSensitive: true)
+        for try await _ in actor.searchContent(pattern: "hello", in: root, options: options) {
+            count += 1
+        }
+        XCTAssertEqual(count, 0)
+    }
+
+    func testSearchContentNoMatchesYieldsEmpty() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("nomatch")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("alpha\nbeta\n", to: root.appendingPathComponent("a.txt"))
+
+        var count = 0
+        for try await _ in actor.searchContent(pattern: "gamma", in: root) {
+            count += 1
+        }
+        XCTAssertEqual(count, 0)
+    }
+
+    func testSearchContentInvalidRegexThrows() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("badregex")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("text\n", to: root.appendingPathComponent("a.txt"))
+
+        do {
+            for try await _ in actor.searchContent(pattern: "[invalid(", in: root) { }
+            XCTFail("Expected invalid regex to throw")
+        } catch {
+            // expected — NSRegularExpression rejects the malformed pattern
+        }
+    }
+}
