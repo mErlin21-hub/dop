@@ -626,6 +626,45 @@ DOpus.xcodeproj
 - [ ] Localisation (English, French, German, Spanish)
 - [ ] Code signing, notarisation, App Store submission
 
+### Phase 5 — Ship & Expand
+
+Phases 1–4 delivered a feature-complete macOS app (v0.5.1). Phase 5 splits into two
+parallel tracks: getting the macOS app into users' hands, and bringing the iOS/iPadOS
+app (`DOpusPad`) toward parity. Track 5A can ship independently of 5B.
+
+#### Phase 5A — Ship macOS (release track)
+- [ ] Localisation pass: translate `Resources/Localizable.xcstrings` (FR, DE, ES)
+- [ ] Audit all user-facing strings are keyed (no hardcoded literals in Views)
+- [ ] Entitlements review — minimise to user-selected file access + required scopes
+- [ ] Sandbox verification for `Process` execution (git, shell, archive tools)
+- [ ] Code signing certificate + hardened runtime + library validation
+- [ ] Notarisation dry-run via `notarytool`
+- [ ] Privacy policy written and linked
+- [ ] App Store screenshots, description, metadata
+- [ ] Disable debug bridge / debug features in Release builds
+- [ ] Complete `docs/APP_STORE_SUBMISSION.md` checklist and submit
+
+#### Phase 5B — iOS/iPadOS parity (`DOpusPad`)
+Current state: ~356 LOC. Working folder access (security-scoped bookmarks),
+adaptive dual-pane (iPad) / single-pane (iPhone) layout, and Copy/Move/Up over the
+shared `FileSystemActor`. The following `DOpusCore` capabilities exist but are not
+yet surfaced in the iOS UI:
+- [ ] Command engine + button bar (touch-friendly `ButtonBarView` equivalent)
+- [ ] Archive browse/extract/create (`ArchiveActor`)
+- [ ] Content + Spotlight search (`SearchActor`)
+- [ ] Git status indicators (`GitStatusActor`)
+- [ ] File-type rules (`FileTypeMatcher`)
+- [ ] App Intents / Shortcuts surface on iOS
+- [ ] Settings screens (favorites, shell variables, file types)
+- [ ] Tab bar, favorites sidebar, operations drawer (adaptive)
+- [ ] Drag & drop between panes (iPad `NSItemProvider`)
+- [ ] Test coverage for iOS-specific view models and bridges
+
+#### Phase 5C — Quality (cross-cutting)
+- [ ] Expand automated tests toward `CommandEngineActor` and `WatcherActor`
+- [ ] Performance validation on 10k+ file directories
+- [ ] Accessibility audit (VoiceOver) on both platforms
+
 ---
 
 ## First File to Write
