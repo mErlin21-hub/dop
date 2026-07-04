@@ -2,27 +2,27 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// Matches files against rules and determines actions
-final class FileTypeMatcher: Sendable {
+package final class FileTypeMatcher: Sendable {
     private let rules: [FileTypeRule]
 
-    init(rules: [FileTypeRule] = []) {
+    package init(rules: [FileTypeRule] = []) {
         self.rules = rules.filter { $0.isEnabled }.sorted { $0.priority > $1.priority }
     }
 
     /// Find the first rule that matches this file entry
-    func findMatchingRule(for entry: FileEntry) -> FileTypeRule? {
+    package func findMatchingRule(for entry: FileEntry) -> FileTypeRule? {
         rules.first { rule in
             allConditionsMet(entry: entry, conditions: rule.conditions)
         }
     }
 
     /// Get the action to perform for a file
-    func getAction(for entry: FileEntry) -> FileTypeAction? {
+    package func getAction(for entry: FileEntry) -> FileTypeAction? {
         findMatchingRule(for: entry)?.action
     }
 
     /// Check if a file is likely an archive based on type or extension
-    func isArchive(_ entry: FileEntry) -> Bool {
+    package func isArchive(_ entry: FileEntry) -> Bool {
         let archiveUTIs = [
             "com.pkware.zip-archive",
             "org.gnu.gnu-zip-archive",

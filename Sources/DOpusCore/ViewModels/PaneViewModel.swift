@@ -216,7 +216,11 @@ package final class PaneViewModel: ObservableObject {
     package func exitArchive() async {
         isInsideArchive = false
         archiveURL = nil
+#if os(iOS) || os(tvOS) || os(watchOS)
+        pathText = NSHomeDirectory()
+#else
         pathText = fileManager.homeDirectoryForCurrentUser.path
+#endif
         await load()
     }
 

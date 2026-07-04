@@ -1,6 +1,8 @@
 import Foundation
 import OSLog
+#if os(macOS)
 import CoreServices
+#endif
 
 /// Represents a line match from content search with surrounding context.
 package struct SearchMatch: Sendable {
@@ -189,6 +191,7 @@ package actor SearchActor {
     /// Search using macOS Spotlight (Metadata Query).
     /// Searches by filename and metadata (kind, dates, tags, etc).
     /// Much faster than recursive scanning for indexed volumes.
+#if os(macOS)
     package nonisolated func searchSpotlight(
         query: String,
         in scope: URL
@@ -289,4 +292,16 @@ package actor SearchActor {
         if let obs = updateObserver { notificationCenter.removeObserver(obs) }
         if let obs = finishObserver { notificationCenter.removeObserver(obs) }
     }
+#else
+    package nonisolated func searchSpotlight(
+        query: String,
+        in scope: URL
+    ) -> AsyncThrowingStream<FileEntry, Error> {
+        _ = query
+        _ = scope
+        return AsyncThrowingStream { continuation in
+            continuation.finish()
+        }
+    }
+#endif
 }

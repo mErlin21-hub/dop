@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 import OSLog
 
 /// Scripting bridge actor for AppleScript, JXA, and Shortcuts automation.
@@ -12,6 +11,11 @@ package actor ScriptingBridgeActor {
 
     /// Execute an AppleScript and return result as string.
     package func executeAppleScript(_ script: String) async throws -> String {
+#if !os(macOS)
+        throw NSError(domain: "AppleScriptError", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "AppleScript is only supported on macOS"
+        ])
+#else
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-"]
@@ -46,10 +50,16 @@ package actor ScriptingBridgeActor {
         }
 
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
+#endif
     }
 
     /// Execute a JXA (JavaScript for Automation) script and return result.
     package func executeJXA(_ script: String) async throws -> String {
+#if !os(macOS)
+        throw NSError(domain: "JXAError", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "JXA is only supported on macOS"
+        ])
+#else
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-l", "JavaScript", "-"]
@@ -83,10 +93,16 @@ package actor ScriptingBridgeActor {
         }
 
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
+#endif
     }
 
     /// Run a shell command and capture output.
     package func executeShellCommand(_ command: String, shell: String = "/bin/zsh") async throws -> String {
+#if !os(macOS)
+        throw NSError(domain: "ShellError", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "Shell command execution is only supported on macOS"
+        ])
+#else
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
         process.arguments = ["-c", command]
@@ -112,6 +128,7 @@ package actor ScriptingBridgeActor {
         }
 
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
+#endif
     }
 
     /// Get the sdef (AppleScript dictionary) for DOpus.

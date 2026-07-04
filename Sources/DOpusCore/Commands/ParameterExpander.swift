@@ -136,7 +136,11 @@ package struct ParameterExpander {
             return ""
 
         case "~":
+#if os(iOS) || os(tvOS) || os(watchOS)
+            return NSHomeDirectory()
+#else
             return FileManager.default.homeDirectoryForCurrentUser.path
+#endif
 
         case "v":
             // User variable — {v:varname}

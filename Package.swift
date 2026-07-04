@@ -15,10 +15,16 @@ let package = Package(
         .executable(name: "DOpusPad", targets: ["DOpusPad"]),
         .library(name: "DOpusCore",   targets: ["DOpusCore"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19")
+    ],
     targets: [
         // Cross-platform domain layer — no AppKit/UIKit dependency.
         .target(
             name: "DOpusCore",
+            dependencies: [
+                .product(name: "ZIPFoundation", package: "ZIPFoundation")
+            ],
             path: "Sources/DOpusCore"
         ),
         // macOS application.

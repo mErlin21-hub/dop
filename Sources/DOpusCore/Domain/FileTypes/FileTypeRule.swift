@@ -2,19 +2,19 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// Defines how to match a file and what action to take
-struct FileTypeRule: Codable, Identifiable {
-    let id: UUID
-    var name: String
-    var conditions: [MatchCondition]
-    var action: FileTypeAction
-    var priority: Int
-    var isEnabled: Bool
+package struct FileTypeRule: Codable, Identifiable {
+    package let id: UUID
+    package var name: String
+    package var conditions: [MatchCondition]
+    package var action: FileTypeAction
+    package var priority: Int
+    package var isEnabled: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, name, conditions, action, priority, isEnabled
     }
 
-    init(
+    package init(
         id: UUID = UUID(),
         name: String,
         conditions: [MatchCondition],
@@ -32,7 +32,7 @@ struct FileTypeRule: Codable, Identifiable {
 }
 
 /// Conditions for matching a file
-enum MatchCondition: Codable, Hashable {
+package enum MatchCondition: Codable, Hashable {
     case contentType(String)  // UTType identifier
     case filenameGlob(String)  // e.g., "*.txt"
     case sizeRange(ClosedRange<Int64>)
@@ -43,7 +43,7 @@ enum MatchCondition: Codable, Hashable {
         case contentType, filenameGlob, sizeRange, dateRange, hasExtension
     }
 
-    func encode(to encoder: Encoder) throws {
+    package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .contentType(let type):
@@ -63,7 +63,7 @@ enum MatchCondition: Codable, Hashable {
         }
     }
 
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if let type = try container.decodeIfPresent(String.self, forKey: .contentType) {
             self = .contentType(type)
@@ -96,7 +96,7 @@ enum MatchCondition: Codable, Hashable {
 }
 
 /// Action to perform when a file matches
-enum FileTypeAction: Codable {
+package enum FileTypeAction: Codable {
     case openWith(bundleID: String)  // Open with specific app
     case runCommand(template: String)  // Run command template
     case quickLook  // Show Quick Look preview
@@ -106,7 +106,7 @@ enum FileTypeAction: Codable {
         case openWith, runCommand, quickLook, archive
     }
 
-    func encode(to encoder: Encoder) throws {
+    package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .openWith(let bundleID):
@@ -120,7 +120,7 @@ enum FileTypeAction: Codable {
         }
     }
 
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if let bundleID = try container.decodeIfPresent(String.self, forKey: .openWith) {
             self = .openWith(bundleID: bundleID)

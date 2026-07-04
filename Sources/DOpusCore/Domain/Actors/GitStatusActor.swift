@@ -37,6 +37,9 @@ package actor GitStatusActor {
     }
 
     private func runGit(_ args: [String], workingDirectory: URL) async throws -> String {
+#if !os(macOS)
+        throw GitError.unsupportedPlatform
+#else
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = args
@@ -56,6 +59,7 @@ package actor GitStatusActor {
             throw GitError.commandFailed(process.terminationStatus)
         }
         return String(data: outputData, encoding: .utf8) ?? ""
+#endif
     }
 
     private func parsePorcelain(_ output: String, repoRoot: URL) -> [URL: GitStatus] {
@@ -95,5 +99,6 @@ package actor GitStatusActor {
 
     enum GitError: Error, Sendable {
         case commandFailed(Int32)
+        case unsupportedPlatform
     }
 }

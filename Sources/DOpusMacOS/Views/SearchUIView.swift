@@ -130,10 +130,3 @@ package struct SearchUIView: View {
         }
     }
 }
-
-#Preview {
-    SearchUIView(paneVM: PaneViewModel(
-        initialPath: FileManager.default.homeDirectoryForCurrentUser.path,
-        fileSystem: FileSystemActor()
-    ))
-}

@@ -1,5 +1,8 @@
 import Foundation
 import OSLog
+#if !os(macOS)
+import ZIPFoundation
+#endif
 
 /// Represents an entry (file or directory) within an archive.
 package struct ArchiveEntry: Identifiable, Sendable {
@@ -60,6 +63,7 @@ package enum ArchiveError: LocalizedError, Sendable {
 
 /// Archive actor for listing, extracting, and creating archives.
 /// Currently supports zip via system tools; libarchive binding to follow for tar/7z.
+#if os(macOS)
 package actor ArchiveActor {
 
     private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "archive")
@@ -455,3 +459,133 @@ package actor ArchiveActor {
         logger.debug("successfully extracted 7z archive")
     }
 }
+#else
+package actor ArchiveActor {
+    private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "archive")
+    private let fileManager = FileManager.default
+
+    package init() {}
+
+    package func list(_ archiveURL: URL) async throws -> [ArchiveEntry] {
+        let ext = archiveURL.pathExtension.lowercased()
+        guard ext == "zip" else {
+            throw ArchiveError.unsupportedFormat(ext)
+        }
+
+        guard let archive = Archive(url: archiveURL, accessMode: .read) else {
+            throw ArchiveError.corruptArchive
+        }
+
+        var results: [ArchiveEntry] = []
+        for entry in archive {
+            let isDirectory = entry.type == .directory
+            let modDate = (entry.fileAttributes[.modificationDate] as? Date) ?? Date()
+            let path = entry.path
+
+            results.append(ArchiveEntry(
+                path: path,
+                name: URL(fileURLWithPath: path).lastPathComponent,
+                size: isDirectory ? 0 : Int64(entry.uncompressedSize),
+                compressedSize: Int64(entry.compressedSize),
+                modificationDate: modDate,
+                isDirectory: isDirectory
+            ))
+        }
+
+        return results.sorted { $0.id < $1.id }
+    }
+
+    package func extract(
+        _ entries: [ArchiveEntry],
+        from archiveURL: URL,
+        to destination: URL,
+        password: String? = nil
+    ) async throws {
+        _ = password
+        let ext = archiveURL.pathExtension.lowercased()
+        guard ext == "zip" else {
+            throw ArchiveError.unsupportedFormat(ext)
+        }
+
+        guard let archive = Archive(url: archiveURL, accessMode: .read) else {
+            throw ArchiveError.corruptArchive
+        }
+
+        try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
+
+        let selected = Set(entries.map(\.id))
+
+        for entry in archive {
+            if !selected.isEmpty {
+                let exact = selected.contains(entry.path)
+                let inside = selected.contains { prefix in
+                    entry.path.hasPrefix(prefix + "/")
+                }
+                if !exact && !inside {
+                    continue
+                }
+            }
+
+            let target = destination.appendingPathComponent(entry.path)
+            try fileManager.createDirectory(
+                at: target.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            _ = try archive.extract(entry, to: target)
+        }
+
+        logger.debug("successfully extracted selected entries from zip archive")
+    }
+
+    package func create(
+        at destinationURL: URL,
+        format: ArchiveFormat,
+        from sources: [URL]
+    ) async throws {
+        guard format == .zip else {
+            throw ArchiveError.unsupportedFormat(format.rawValue)
+        }
+        guard !sources.isEmpty else {
+            throw ArchiveError.cannotCreateArchive
+        }
+
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            try fileManager.removeItem(at: destinationURL)
+        }
+
+        guard let archive = Archive(url: destinationURL, accessMode: .create) else {
+            throw ArchiveError.cannotCreateArchive
+        }
+
+        for source in sources {
+            try addSource(source, to: archive, rootName: source.lastPathComponent)
+        }
+
+        logger.debug("successfully created zip archive")
+    }
+
+    private func addSource(_ source: URL, to archive: Archive, rootName: String) throws {
+        var isDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir) else { return }
+
+        if isDir.boolValue {
+            let enumerator = fileManager.enumerator(
+                at: source,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )
+
+            while let item = enumerator?.nextObject() as? URL {
+                let values = try item.resourceValues(forKeys: [.isDirectoryKey])
+                if values.isDirectory == true { continue }
+
+                let relative = item.path.replacingOccurrences(of: source.path + "/", with: "")
+                let entryPath = rootName + "/" + relative
+                try archive.addEntry(with: entryPath, relativeTo: source)
+            }
+        } else {
+            try archive.addEntry(with: rootName, relativeTo: source.deletingLastPathComponent())
+        }
+    }
+}
+#endif

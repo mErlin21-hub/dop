@@ -10,15 +10,29 @@ final class BookmarkStore: ObservableObject {
 
     @Published private(set) var rootURL: URL?
     private let udKey = "pad.bookmarkedRoot"
+    private var activeScopedURL: URL?
 
     private init() { restore() }
 
     /// Persist and activate a URL chosen by the system file picker.
     func accept(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { return }
+        // On some picker/code paths startAccessing can fail even though the URL is
+        // currently readable; never treat that as a hard failure for initial setup.
+        if let previous = activeScopedURL {
+            previous.stopAccessingSecurityScopedResource()
+            activeScopedURL = nil
+        }
+
+        let startedScope = url.startAccessingSecurityScopedResource()
+        if startedScope {
+            activeScopedURL = url
+        }
+
         rootURL = url
+
+        let bookmarkOptions: URL.BookmarkCreationOptions = .minimalBookmark
         if let data = try? url.bookmarkData(
-            options: .minimalBookmark,
+            options: bookmarkOptions,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         ) {
@@ -27,20 +41,37 @@ final class BookmarkStore: ObservableObject {
     }
 
     private func restore() {
-        guard let data = UserDefaults.standard.data(forKey: udKey) else { return }
+        guard let data = UserDefaults.standard.data(forKey: udKey) else {
+            rootURL = appDocumentsURL()
+            return
+        }
         var stale = false
         guard let url = try? URL(
             resolvingBookmarkData: data,
             options: [],
             relativeTo: nil,
             bookmarkDataIsStale: &stale
-        ) else { return }
-        if stale {
-            UserDefaults.standard.removeObject(forKey: udKey)
+        ) else {
+            rootURL = appDocumentsURL()
             return
         }
-        guard url.startAccessingSecurityScopedResource() else { return }
+        if stale {
+            UserDefaults.standard.removeObject(forKey: udKey)
+            rootURL = appDocumentsURL()
+            return
+        }
+        if let previous = activeScopedURL {
+            previous.stopAccessingSecurityScopedResource()
+            activeScopedURL = nil
+        }
+        if url.startAccessingSecurityScopedResource() {
+            activeScopedURL = url
+        }
         rootURL = url
+    }
+
+    private func appDocumentsURL() -> URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     }
 }
 #endif

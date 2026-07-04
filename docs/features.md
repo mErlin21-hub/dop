@@ -50,6 +50,27 @@ The following unconnected scaffolding from the initial 0.5.0 drop was removed:
 - iCloud configuration sync manager (never wired in)
 - Accessibility helper (replaced by direct accessibility modifiers)
 
+## Phase 5B: iPadOS Parity Wave (In Progress)
+
+Recent iPad-focused work brings the iOS/iPadOS app significantly closer to macOS behavior.
+
+- **Startup Access Reliability**
+  - Folder onboarding now has a native picker path and an app-local folder fallback.
+  - Security-scoped bookmark restore has a safe fallback to app Documents when restore fails.
+
+- **Adaptive iPad UI Parity**
+  - Tab strip per pane and adaptive favorites sidebar.
+  - Touch-first command bar actions (copy/move/select/invert/rename/new folder/trash/up).
+  - Git status badges in pane rows.
+  - Content-search sheet integrated with `SearchActor`.
+  - Drag and drop copy between panes.
+
+- **Settings Parity Expansion**
+  - iPad settings now expose shell variables and file type rules editors backed by shared core stores.
+
+- **Archive Support on iPadOS**
+  - ZIP list, selective extract, and create operations are now available through a cross-platform implementation.
+
 ## Phase 3: Advanced Features (0.4.0)
 
 ### File Type Matcher System

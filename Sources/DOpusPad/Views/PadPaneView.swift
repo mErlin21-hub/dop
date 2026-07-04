@@ -7,6 +7,19 @@ struct PadPaneView: View {
     @ObservedObject var viewModel: PaneViewModel
     let isActive: Bool
     let onActivate: () -> Void
+    let onDroppedURLs: ([URL], URL) -> Void
+
+    init(
+        viewModel: PaneViewModel,
+        isActive: Bool,
+        onActivate: @escaping () -> Void,
+        onDroppedURLs: @escaping ([URL], URL) -> Void = { _, _ in }
+    ) {
+        self.viewModel = viewModel
+        self.isActive = isActive
+        self.onActivate = onActivate
+        self.onDroppedURLs = onDroppedURLs
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,22 +27,25 @@ struct PadPaneView: View {
             HStack(spacing: 8) {
                 Button { Task { await viewModel.goBack() } } label: {
                     Image(systemName: "chevron.left")
+                        .font(.subheadline)
                 }
                 .disabled(!viewModel.canGoBack)
 
                 Button { Task { await viewModel.goForward() } } label: {
                     Image(systemName: "chevron.right")
+                        .font(.subheadline)
                 }
                 .disabled(!viewModel.canGoForward)
 
                 Button { Task { await viewModel.goUp() } } label: {
                     Image(systemName: "arrow.up")
+                        .font(.subheadline)
                 }
 
                 Text(viewModel.currentURL.lastPathComponent.isEmpty
                      ? viewModel.currentURL.path
                      : viewModel.currentURL.lastPathComponent)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -46,10 +62,11 @@ struct PadPaneView: View {
                 List(viewModel.displayedEntries, id: \.id, selection: $viewModel.selectedIDs) { entry in
                     PadEntryRow(entry: entry)
                         .contentShape(Rectangle())
+                        .draggable(entry.url)
                         .onTapGesture {
                             onActivate()
-                            if entry.isDirectory {
-                                Task { await viewModel.openEntryIfDirectory(entry) }
+                            if entry.isDirectory || viewModel.isArchive(entry) {
+                                Task { await viewModel.navigateTo(entry.url) }
                             } else {
                                 viewModel.openSelected()
                             }
@@ -79,6 +96,11 @@ struct PadPaneView: View {
             RoundedRectangle(cornerRadius: 0)
                 .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 2)
         )
+        .dropDestination(for: URL.self) { dropped, _ in
+            onActivate()
+            onDroppedURLs(dropped, viewModel.currentURL)
+            return true
+        }
     }
 }
 
@@ -89,23 +111,71 @@ private struct PadEntryRow: View {
         HStack(spacing: 12) {
             Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
                 .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
-                .frame(width: 24)
+                .font(.subheadline)
+                .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name).lineLimit(1)
+                Text(entry.name)
+                    .font(.subheadline)
+                    .lineLimit(1)
                 if !entry.isDirectory {
                     Text(entry.sizeText)
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer()
+            if let status = entry.gitStatus {
+                GitStatusBadge(status: status)
+            }
             if let date = entry.modificationDate {
                 Text(date, style: .date)
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+    }
+}
+
+private struct GitStatusBadge: View {
+    let status: GitStatus
+
+    var body: some View {
+        Text(symbol)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14))
+            .clipShape(Capsule())
+    }
+
+    private var symbol: String {
+        switch status {
+        case .untracked: return "U"
+        case .modified: return "M"
+        case .staged: return "S"
+        case .unmodified: return "="
+        case .conflicted: return "!"
+        case .ignored: return "I"
+        case .deleted: return "D"
+        case .renamed: return "R"
+        case .typeChanged: return "T"
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case .untracked: return .blue
+        case .modified: return .orange
+        case .staged: return .green
+        case .unmodified: return .secondary
+        case .conflicted: return .red
+        case .ignored: return .gray
+        case .deleted: return .red
+        case .renamed: return .mint
+        case .typeChanged: return .purple
+        }
     }
 }
 #endif

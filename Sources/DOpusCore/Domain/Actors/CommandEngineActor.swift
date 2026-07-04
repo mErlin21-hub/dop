@@ -53,6 +53,13 @@ package actor CommandEngineActor {
             description: command
         )
 
+#if !os(macOS)
+        var unsupported = op
+        unsupported.state = .failed("Shell command execution is only supported on macOS")
+        unsupported.completedAt = Date()
+        return unsupported
+#else
+
         if openInTerminal {
             // Open in Terminal: use 'open -a Terminal' with a script
             let script = "tell application \"Terminal\" to do script \"\(command.replacingOccurrences(of: "\"", with: "\\\""))\""
@@ -69,10 +76,17 @@ package actor CommandEngineActor {
 
         // Silent execution in background
         return try await captureShellOutput(command: command, op: op)
+#endif
     }
 
     /// Execute shell command and capture output.
     private func captureShellOutput(command: String, op: FileOperation) async throws -> FileOperation {
+#if !os(macOS)
+        var unsupported = op
+        unsupported.state = .failed("Shell command execution is only supported on macOS")
+        unsupported.completedAt = Date()
+        return unsupported
+#else
         var result = op
         result.startedAt = Date()
         result.state = .running
@@ -114,6 +128,7 @@ package actor CommandEngineActor {
         logger.debug("shell command completed: status=\(process.terminationStatus, privacy: .public), output_lines=\(output.count, privacy: .public)")
 
         return result
+#endif
     }
 }
 
