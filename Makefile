@@ -1,10 +1,11 @@
 ARCH          := $(shell uname -m)
-BINARY        = .build/$(ARCH)-apple-macosx/release/DOpus
-BINARY_ARM64  = .build/arm64-apple-macosx/release/DOpus
-BINARY_X86    = .build/x86_64-apple-macosx/release/DOpus
+BINARY        = $(shell swift build -c release --show-bin-path)/DOpus
+BINARY_ARM64  = $(shell swift build -c release --arch arm64 --show-bin-path)/DOpus
+BINARY_X86    = $(shell swift build -c release --arch x86_64 --show-bin-path)/DOpus
 DIST_DIR      ?= $(HOME)/Library/Caches/DOpus/Distribution
 APP_BUNDLE    = $(DIST_DIR)/DOpus.app
 APP_CONTENTS  = $(APP_BUNDLE)/Contents
+INSTALL_PATH  ?= /Applications/DOpus.app
 SIGN_IDENTITY ?=
 NOTARY_PROFILE ?= DOpus-notary
 NOTARY_ARCHIVE = $(DIST_DIR)/DOpus-notarization.zip
@@ -45,9 +46,9 @@ notarize: sign
 
 install: bundle
 	@echo "Installing to /Applications..."
-	@rm -rf /Applications/$(APP_BUNDLE)
-	@cp -R $(APP_BUNDLE) /Applications/
-	@echo "Installed at /Applications/$(APP_BUNDLE)"
+	@test ! -e "$(INSTALL_PATH)" || (echo "$(INSTALL_PATH) already exists; remove it explicitly before installing" && exit 1)
+	@cp -R $(APP_BUNDLE) "$(INSTALL_PATH)"
+	@echo "Installed at $(INSTALL_PATH)"
 
 # Universal binary — works on both Apple Silicon and Intel Macs.
 universal:
@@ -66,9 +67,6 @@ universal:
 
 release:
 	swift build -c release
-
-debug:
-	swift build
 
 run:
 	./scripts/run-app.sh

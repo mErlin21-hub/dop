@@ -9,7 +9,7 @@ if [[ "${1:-}" == "--debug" ]]; then
   debug_flag="1"
 fi
 
-binary_path=".build/arm64-apple-macosx/debug/DOpus"
+binary_path="$(swift build --show-bin-path)/DOpus"
 
 pkill -f "$binary_path" >/dev/null 2>&1 || true
 

@@ -398,7 +398,7 @@ Selection commands (no default binding — assign in Settings if desired):
 
 > Button bar is positioned above the CPU/memory status row.
 
-- Button bar expanded to 4 rows; rows 2–4 are blank and configurable.
+- Button bar expanded to 4 rows with navigation, selection, and common-folder defaults.
 
 - Button bar row count is configurable in Settings → Appearance (1–4 rows, persisted).
 
@@ -470,7 +470,14 @@ The edit sheet provides:
 - **Clear Slot** — empties the slot without closing
 - Right-click also offers **Clear** and **Reset Row N to Defaults**
 
-Row 1 ships with TC-style defaults (F2 Rename … F8 Delete). Rows 2–4 are blank.
+Row 1 ships with TC-style file-operation defaults (F2 Rename through F8 Delete).
+Row 2 provides Up, Back, Forward, Open, Select All, Invert, and Same Extension.
+Row 3 provides Home, Desktop, Documents, and Downloads navigation. Row 4
+showcases shell integration with Terminal Here, List Files, Disk Usage, Git
+Status, File Info, and SHA-256 commands. The examples are read-only, and their
+output is captured in an automatically opened operations drawer except for
+Terminal Here. Default buttons are color-coded by function, and persisted user
+layouts are never replaced.
 
 **Persistence:** slot layout is stored in `UserDefaults` (`settings.buttonBarSlots`)
 and included in the iCloud Drive sync file — layout propagates to all machines automatically.

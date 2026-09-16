@@ -13,6 +13,9 @@ Packaging stages generated artifacts under
 `~/Library/Caches/DOpus/Distribution` and strips extended metadata before signing,
 keeping iCloud Drive metadata from invalidating the bundle signature.
 
+Launch and packaging scripts ask SwiftPM for its current product directory, so
+toolchain changes cannot leave them running or bundling an older binary.
+
 Recommended stable run:
 
 - `./scripts/run-app.sh`

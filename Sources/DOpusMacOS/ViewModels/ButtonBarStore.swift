@@ -53,8 +53,8 @@ extension Color {
 final class ButtonBarStore: ObservableObject {
 
     static let shared = ButtonBarStore()
-    static let numRows = 4
-    static let numCols = 10
+    static let numRows = ButtonBarDefaults.rowCount
+    static let numCols = ButtonBarDefaults.columnCount
     private static let udKey = "settings.buttonBarSlots"
 
     @Published var rows: [[ButtonSlot]]
@@ -114,21 +114,9 @@ final class ButtonBarStore: ObservableObject {
 
     // MARK: - Defaults
 
-    /// TC-style default layout: row 1 has F2 Rename … F8 Delete; rows 2–4 empty.
+    /// Default layout with file operations, navigation, selection, and common folders.
     static func defaultSlots() -> [[ButtonSlot]] {
-        var grid: [[ButtonSlot]] = (0..<numRows).map { _ in
-            (0..<numCols).map { _ in ButtonSlot() }
-        }
-        func slot(_ label: String, _ cmd: PaneCommand) -> ButtonSlot {
-            ButtonSlot(label: label, kind: .pane, paneCommandRaw: cmd.rawValue)
-        }
-        grid[0][1] = slot("Rename",  .rename)
-        grid[0][2] = slot("View",    .quickLook)
-        grid[0][4] = slot("Copy",    .copyToOther)
-        grid[0][5] = slot("Move",    .moveToOther)
-        grid[0][6] = slot("New Dir", .newFolder)
-        grid[0][7] = slot("Delete",  .moveToTrash)
-        return grid
+        ButtonBarDefaults.slots()
     }
 
     // MARK: - Private

@@ -60,3 +60,61 @@ package struct ButtonSlot: Codable, Identifiable, Sendable {
         self.navigatePath = navigatePath
     }
 }
+
+package enum ButtonBarDefaults {
+    package static let rowCount = 4
+    package static let columnCount = 10
+
+    package static func slots() -> [[ButtonSlot]] {
+        var grid = (0..<rowCount).map { _ in
+            (0..<columnCount).map { _ in ButtonSlot() }
+        }
+
+        func pane(_ label: String, _ command: PaneCommand, color: String) -> ButtonSlot {
+            ButtonSlot(label: label, kind: .pane, paneCommandRaw: command.rawValue, colorHex: color)
+        }
+
+        func navigate(_ label: String, _ path: String) -> ButtonSlot {
+            ButtonSlot(label: label, kind: .navigate, colorHex: "#CA8A04", navigatePath: path)
+        }
+
+        func shell(_ label: String, _ template: String, openInTerminal: Bool = false) -> ButtonSlot {
+            ButtonSlot(
+                label: label,
+                kind: .shell,
+                shellTemplate: template,
+                colorHex: "#0F766E",
+                openInTerminal: openInTerminal
+            )
+        }
+
+        grid[0][1] = pane("Rename", .rename, color: "#2563EB")
+        grid[0][2] = pane("View", .quickLook, color: "#0891B2")
+        grid[0][4] = pane("Copy", .copyToOther, color: "#16A34A")
+        grid[0][5] = pane("Move", .moveToOther, color: "#D97706")
+        grid[0][6] = pane("New Dir", .newFolder, color: "#0F766E")
+        grid[0][7] = pane("Delete", .moveToTrash, color: "#DC2626")
+
+        grid[1][0] = pane("Up", .navigateUp, color: "#2563EB")
+        grid[1][1] = pane("Back", .goBack, color: "#2563EB")
+        grid[1][2] = pane("Forward", .goForward, color: "#2563EB")
+        grid[1][3] = pane("Open", .openSelected, color: "#0891B2")
+        grid[1][4] = pane("Select All", .selectAll, color: "#7C3AED")
+        grid[1][5] = pane("Invert", .invertSelection, color: "#7C3AED")
+        grid[1][6] = pane("Same Ext", .selectByExtension, color: "#7C3AED")
+
+        grid[2][0] = navigate("Home", "~")
+        grid[2][1] = navigate("Desktop", "~/Desktop")
+        grid[2][2] = navigate("Documents", "~/Documents")
+        grid[2][3] = navigate("Downloads", "~/Downloads")
+
+        grid[3][0] = shell("Terminal", "cd \"{s}\"", openInTerminal: true)
+        grid[3][1] = shell("List Files", "ls -la \"{s}\"")
+        grid[3][2] = shell("Disk Usage", "du -sh \"{s}\"")
+        grid[3][3] = shell("Git Status", "git -C \"{s}\" status --short --branch")
+        grid[3][4] = shell("File Info", "if [ -n \"{p}\" ]; then file \"{p}\"; else echo 'Select a file first'; fi")
+        grid[3][5] = shell("SHA-256", "if [ -n \"{p}\" ]; then shasum -a 256 \"{p}\"; else echo 'Select a file first'; fi")
+
+        return grid
+    }
+}

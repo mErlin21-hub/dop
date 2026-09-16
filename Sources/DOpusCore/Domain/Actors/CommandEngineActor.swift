@@ -67,11 +67,17 @@ package actor CommandEngineActor {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             process.arguments = ["-e", script]
 
+            var launchedOperation = op
+            launchedOperation.startedAt = Date()
             try process.run()
             process.waitUntilExit()
-            
+            launchedOperation.completedAt = Date()
+            launchedOperation.state = process.terminationStatus == 0
+                ? .completed
+                : .failed("Exit code: \(process.terminationStatus)")
+
             logger.debug("executed in Terminal: \(command, privacy: .public)")
-            return op
+            return launchedOperation
         }
 
         // Silent execution in background

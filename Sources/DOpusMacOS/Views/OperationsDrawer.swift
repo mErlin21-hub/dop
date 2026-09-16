@@ -14,7 +14,7 @@ struct OperationsDrawer: View {
                 }
             }
         }
-        .frame(maxHeight: 240)
+        .frame(minHeight: 160, maxHeight: 360)
         .background(Color(NSColor.controlBackgroundColor))
     }
 }
@@ -26,7 +26,7 @@ private struct OperationCard: View {
     let onCancel: () -> Void
     let onDismiss: () -> Void
 
-    @State private var showOutput = false
+    @State private var showOutput = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -121,15 +121,16 @@ private struct OperationCard: View {
                         VStack(alignment: .leading, spacing: 1) {
                             ForEach(op.output.indices, id: \.self) { i in
                                 Text(op.output[i])
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.primary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
                             }
                         }
                         .padding(6)
                     }
-                    .frame(maxHeight: 80)
-                    .background(Color.black.opacity(0.04))
+                    .frame(minHeight: 80, maxHeight: 180)
+                    .background(Color(NSColor.textBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .padding(.leading, 24)
                 }
@@ -138,7 +139,6 @@ private struct OperationCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(cardBackground)
-        .opacity(op.state.isTerminal ? 0.65 : 1)
     }
 
     private var cardBackground: some View {

@@ -45,7 +45,9 @@ import OSLog
         if !wasTerminal && operations[idx].state.isTerminal {
             let op = operations[idx]
             Logger.operations.info("finished \(op.kind.label, privacy: .public) [\(op.state.label, privacy: .public)]: \(op.description, privacy: .public)")
-            scheduleAutoDismiss(id: id)
+            if op.output.isEmpty {
+                scheduleAutoDismiss(id: id)
+            }
         }
     }
 

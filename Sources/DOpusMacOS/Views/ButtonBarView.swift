@@ -104,7 +104,7 @@ private struct FnKeyButtonView: View {
                 // Background with optional color tint
                 Group {
                     if let tint = color {
-                        tint.opacity(isHovered ? 0.45 : 0.22)
+                        tint.opacity(isHovered ? 0.50 : 0.30)
                     } else if isHovered && hasAction {
                         Color.accentColor.opacity(0.12)
                     } else {

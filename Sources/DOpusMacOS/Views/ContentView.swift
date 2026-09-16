@@ -561,6 +561,7 @@ struct ContentView: View {
         let src = activeSelectedPane
         let dst = activePane == .left ? rightTabs.active : leftTabs.active
         let selectedEntries = Array(src.entries.filter { src.selectedIDs.contains($0.id) })
+        let operationLabel = label.isEmpty ? template : label
 
         let context = CommandContext(
             selectedEntries: selectedEntries,
@@ -569,26 +570,33 @@ struct ContentView: View {
             variables: shellVars.variables
         )
 
-        Task {
+        var pending = FileOperation(kind: .shell(operationLabel), description: template)
+        pending.state = .running
+        pending.startedAt = Date()
+        let operationID = pending.id
+        opsQueue.add(pending)
+        drawerExpanded = true
+
+        let task = Task {
             do {
-                var op = try await commandEngine.execute(
+                let result = try await commandEngine.execute(
                     .shell(template: template, label: label, openInTerminal: openInTerminal),
                     context: context
                 )
-                op.startedAt = Date()
-                opsQueue.add(op)
+                opsQueue.update(id: operationID) { operation in
+                    operation.state = result.state
+                    operation.output = result.output
+                    operation.completedAt = result.completedAt ?? Date()
+                }
             } catch {
                 Logger.operations.error("shell command failed: \(error.localizedDescription)")
-                let op = FileOperation(
-                    kind: .shell(label.isEmpty ? template : label),
-                    description: label.isEmpty ? template : label
-                )
-                var failed = op
-                failed.state = .failed(error.localizedDescription)
-                failed.completedAt = Date()
-                opsQueue.add(failed)
+                opsQueue.update(id: operationID) { operation in
+                    operation.state = .failed(error.localizedDescription)
+                    operation.completedAt = Date()
+                }
             }
         }
+        opsQueue.register(id: operationID, task: task)
     }
 
     // MARK: - Modal helpers for keyboard-triggered file operations
