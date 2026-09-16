@@ -8,6 +8,7 @@ This docs set is optimized for both humans and coding agents.
 2. [docs/architecture.md](architecture.md): how it is structured
 3. [docs/operations.md](operations.md): build, run, debug bridge, workflows
 4. [docs/agent-context.md](agent-context.md): high-signal task map for agents
+5. [docs/PRIVACY.md](PRIVACY.md): privacy policy for distribution
 
 ## Conventions
 

@@ -18,6 +18,7 @@ Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
 - Built features: [docs/features.md](docs/features.md)
 - Debug bridge and operations: [docs/operations.md](docs/operations.md)
 - Agent quick context: [docs/agent-context.md](docs/agent-context.md)
+- Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ## Commit Policy
 

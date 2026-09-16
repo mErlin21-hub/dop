@@ -635,29 +635,31 @@ app (`DOpusPad`) toward parity. Track 5A can ship independently of 5B.
 #### Phase 5A — Ship macOS (release track)
 - [ ] Localisation pass: translate `Resources/Localizable.xcstrings` (FR, DE, ES)
 - [ ] Audit all user-facing strings are keyed (no hardcoded literals in Views)
-- [ ] Entitlements review — minimise to user-selected file access + required scopes
-- [ ] Sandbox verification for `Process` execution (git, shell, archive tools)
+- [x] Select Developer ID + notarization to preserve local process execution
+- [x] Configure distribution signing without sandbox or runtime-exception entitlements
+- [ ] Verify `Process` execution (git, shell, archive tools) in notarized build
 - [ ] Code signing certificate + hardened runtime + library validation
-- [ ] Notarisation dry-run via `notarytool`
-- [ ] Privacy policy written and linked
+- [x] Configure hardened runtime, signing verification, and `notarytool` workflow
+- [ ] Complete notarisation run with Apple credentials
+- [x] Privacy policy written and linked
 - [ ] App Store screenshots, description, metadata
-- [ ] Disable debug bridge / debug features in Release builds
+- [x] Disable debug bridge / debug features in Release builds
 - [ ] Complete `docs/APP_STORE_SUBMISSION.md` checklist and submit
 
 #### Phase 5B — iOS/iPadOS parity (`DOpusPad`)
-Current state: ~356 LOC. Working folder access (security-scoped bookmarks),
-adaptive dual-pane (iPad) / single-pane (iPhone) layout, and Copy/Move/Up over the
-shared `FileSystemActor`. The following `DOpusCore` capabilities exist but are not
-yet surfaced in the iOS UI:
-- [ ] Command engine + button bar (touch-friendly `ButtonBarView` equivalent)
-- [ ] Archive browse/extract/create (`ArchiveActor`)
-- [ ] Content + Spotlight search (`SearchActor`)
-- [ ] Git status indicators (`GitStatusActor`)
-- [ ] File-type rules (`FileTypeMatcher`)
+Current state: adaptive dual-pane (iPad) / single-pane (iPhone) navigation with
+security-scoped folder access, tabs, favorites, search, command actions, archive
+support, Git status, file-type settings, and drag and drop. Remaining parity work:
+- [ ] Configurable command engine button bar (touch-friendly `ButtonBarView` equivalent)
+- [x] Archive browse/extract/create (`ArchiveActor`)
+- [x] Content search (`SearchActor`)
+- [x] Git status indicators (`GitStatusActor`)
+- [x] File-type rules (`FileTypeMatcher`)
 - [ ] App Intents / Shortcuts surface on iOS
-- [ ] Settings screens (favorites, shell variables, file types)
-- [ ] Tab bar, favorites sidebar, operations drawer (adaptive)
-- [ ] Drag & drop between panes (iPad `NSItemProvider`)
+- [x] Settings screens (favorites, shell variables, file types)
+- [x] Tab bar and favorites sidebar (adaptive)
+- [ ] Operations drawer
+- [x] Drag & drop between panes (iPad `NSItemProvider`)
 - [ ] Test coverage for iOS-specific view models and bridges
 
 #### Phase 5C — Quality (cross-cutting)

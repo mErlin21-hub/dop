@@ -26,7 +26,9 @@ struct ContentView: View {
     @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
     @ObservedObject private var shellVars = ShellVariablesStore.shared
+#if DEBUG
     @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
+#endif
     @State private var selectedConflictPolicy: ConflictPolicy = .ask
     @State private var showConflictResolver = false
     @State private var pendingTransfer: PendingTransfer?
@@ -113,10 +115,12 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 12)
+#if DEBUG
                     Text(debugBridgeStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 12)
+#endif
                     Spacer()
                 }
             }
@@ -129,14 +133,18 @@ struct ContentView: View {
             await leftTabs.active.load()
             await rightTabs.active.load()
             systemStats.start()
+#if DEBUG
             if DebugRuntime.enabled {
                 await configureDebugBridge()
             }
+#endif
         }
         .onDisappear {
             removeKeyMonitor()
             systemStats.stop()
+#if DEBUG
             Task { await DebugBridgeServer.shared.stop() }
+#endif
         }
         .onAppear {
             installKeyMonitorIfNeeded()
@@ -292,6 +300,7 @@ struct ContentView: View {
         opsQueue.register(id: opID, task: task)
     }
 
+#if DEBUG
     @MainActor
     private func configureDebugBridge() async {
         DebugBridgeServer.shared.configure(
@@ -374,6 +383,7 @@ struct ContentView: View {
         let logPath = await DebugEventLogger.shared.logPath()
         debugBridgeStatus = "Debug Bridge: localhost:8787 | log: \(logPath)"
     }
+#endif
 
     private var activeSelectedPane: PaneViewModel {
         activePane == .left ? leftTabs.active : rightTabs.active

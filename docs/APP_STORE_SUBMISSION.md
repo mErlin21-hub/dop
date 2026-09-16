@@ -1,4 +1,11 @@
-# DOpus macOS — App Store Submission Guide
+# DOpus macOS Distribution Guide
+
+The selected Phase 5A release channel is direct distribution signed with a
+Developer ID certificate and notarized by Apple. This preserves DOpus features
+that launch local tools, including Git, shell commands, archives, and AppleScript.
+
+Mac App Store distribution remains a possible separate build, but requires an
+App Sandbox design for those features before submission.
 
 ## Code Signing & Notarization
 
@@ -7,17 +14,14 @@
 - Code signing certificate installed in Keychain
 - Notarization credentials configured in Xcode
 
-### Build Settings
+### Credentials
 
-**Signing & Capabilities:**
-- Team ID: Enter your team ID
-- Bundle Identifier: `com.rvandlik.dopus`
-- Code Sign Identity: Apple Development or Distribution certificate
-- Provisioning Profile: Automatic (Xcode managed)
+Install a `Developer ID Application` certificate in Keychain and store
+notarization credentials once:
 
-**Entitlements:**
-- File: `Sources/DOpusMacOS/DOpus.entitlements`
-- Includes: iCloud sync, file access, network, process execution
+```bash
+xcrun notarytool store-credentials DOpus-notary
+```
 
 ### Hardened Runtime
 
@@ -30,59 +34,29 @@ The app uses hardened runtime with these settings:
 
 ### Notarization Process
 
-#### 1. Build for Distribution
+#### 1. Build and Sign
 ```bash
-xcodebuild -scheme DOpus \
-  -configuration Release \
-  -derivedDataPath build \
-  -arch arm64 \
-  CODE_SIGN_IDENTITY="Developer ID Application: Your Name" \
-  PROVISIONING_PROFILE_SPECIFIER="Developer ID" \
-  build
+make clean-distribution
+make bundle
+make sign SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 ```
 
-#### 2. Create Notarization Package
+This compiles a Release binary, builds `DOpus.app`, compiles the string catalog,
+enables hardened runtime, signs with a secure timestamp, and verifies the signature.
+The bundle is staged at `~/Library/Caches/DOpus/Distribution/DOpus.app` to keep
+iCloud Drive metadata from invalidating its code signature.
+
+#### 2. Notarize and Staple
 ```bash
-xcodebuild -exportArchive \
-  -archivePath build/DOpus.xcarchive \
-  -exportPath build/notarize \
-  -exportOptionsPlist ExportOptions.plist
+make notarize \
+  SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+  NOTARY_PROFILE="DOpus-notary"
 ```
 
-#### 3. Submit for Notarization
-```bash
-xcrun notarytool submit build/notarize/DOpus.app/Contents/MacOS/DOpus \
-  --keychain-profile "Developer-ID" \
-  --wait
-```
+The target submits a zip with `notarytool`, staples the accepted ticket to the
+app, and validates the ticket.
 
-#### 4. Staple Notarization
-```bash
-xcrun stapler staple /Applications/DOpus.app
-```
-
-### ExportOptions.plist Template
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>method</key>
-    <string>developer-id</string>
-    <key>signingStyle</key>
-    <string>automatic</string>
-    <key>stripSwiftSymbols</key>
-    <true/>
-    <key>teamID</key>
-    <string>YOUR_TEAM_ID</string>
-    <key>bundleId</key>
-    <string>com.rvandlik.dopus</string>
-</dict>
-</plist>
-```
-
-## App Store Connect Submission
+## Distribution Metadata
 
 ### Metadata
 
@@ -90,7 +64,7 @@ xcrun stapler staple /Applications/DOpus.app
 **Subtitle:** Modern Dual-Pane File Manager
 **Category:** Utilities
 **Content Rating:** None (no adult content)
-**Privacy Policy:** [Required link]
+**Privacy Policy:** [docs/PRIVACY.md](PRIVACY.md) (publish at a public URL before release)
 
 ### Description
 
@@ -122,63 +96,6 @@ File manager, Dual pane, Commander, Productivity, macOS, Git, Archives, Utilitie
 3. **Archives**: Show archive browsing
 4. **Customization**: Show button bar customization
 5. **Settings**: Show preferences panels
-
-### Review Notes
-
-```
-This is a dual-pane file manager similar to Norton Commander / Total Commander on Windows 
-or Midnight Commander on Unix. It features modern Swift/SwiftUI implementation with Spotlight 
-integration, Git status support, and iCloud synchronization.
-
-Notable features:
-- Metal-backed renderer for 10,000+ file directories
-- Full accessibility with VoiceOver support
-- Localized for EN, FR, DE, ES
-- Sandboxed with restricted file access
-- All external processes (git, shell) properly sandboxed
-
-Testing: The app has been built with Swift 6 strict concurrency and verified to work with 
-standard file operations, directory navigation, searching, and archive handling.
-```
-
-## Privacy Policy
-
-**Example template:**
-
-```markdown
-# DOpus Privacy Policy
-
-Effective: [Date]
-
-## Data Collection
-
-DOpus does not collect, store, or transmit any personal data. The app operates entirely 
-on your local machine.
-
-### Local Storage
-- File browser history stored in UserDefaults
-- Button bar customization saved locally
-- Settings synced via iCloud (encrypted by Apple)
-
-### iCloud
-- Configuration and preferences optionally synced via iCloud
-- No data sent to third parties
-- Apple's privacy controls apply
-
-### Git Integration
-- Git status is queried via local `/usr/bin/git` command
-- No data transmitted over network
-
-### External Tools
-- Archive operations use system tools (`tar`, `7z`)
-- Shell commands run locally with your permissions
-
-## Third-Party Services
-- None
-
-## Changes to This Policy
-Updates will be posted here with a new effective date.
-```
 
 ## Installation & Distribution
 
@@ -213,19 +130,20 @@ cask "dopus" do
 end
 ```
 
-## Security & Privacy Checklist
+## Developer ID Release Checklist
 
-- [ ] Entitlements reviewed and minimized
-- [ ] File access restricted to user-selected directories
-- [ ] Network access documented and necessary
-- [ ] Process execution (git, shell) properly sandboxed
+- [x] Distribution channel selected: Developer ID + notarization
+- [x] Distribution build requests no sandbox or hardened-runtime exceptions
+- [x] Release network listener disabled at compile time
 - [ ] No embedded third-party SDKs
-- [ ] Privacy policy written and linked
+- [x] Privacy policy written and linked in the repository
+- [ ] Privacy policy published at a public URL
 - [ ] Code signing certificate obtained
 - [ ] Notarization tested and working
-- [ ] Hardened runtime enabled
-- [ ] Library validation enabled
-- [ ] Debugging features disabled in Release builds
+- [x] Hardened runtime enabled by the signing target
+- [x] Library validation left enabled
+- [x] Debugging features disabled in Release builds
+- [ ] Smoke-test git, shell, archive, and AppleScript actions in the notarized app
 
 ## Troubleshooting
 

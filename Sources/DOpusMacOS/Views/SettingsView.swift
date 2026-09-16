@@ -8,7 +8,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case shortcuts
     case fileTypes
     case scripting
+#if DEBUG
     case advanced
+#endif
 
     var id: String { rawValue }
 
@@ -20,7 +22,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .shortcuts: return "Shortcuts"
         case .fileTypes: return "File Types"
         case .scripting: return "Scripting"
+    #if DEBUG
         case .advanced:  return "Advanced"
+    #endif
         }
     }
 
@@ -32,7 +36,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .shortcuts: return "keyboard"
         case .fileTypes: return "doc.richtext"
         case .scripting: return "scroll"
+    #if DEBUG
         case .advanced:  return "wrench.and.screwdriver"
+    #endif
         }
     }
 }
@@ -46,7 +52,9 @@ struct SettingsView: View {
     @AppStorage("settings.foldersFirst") private var foldersFirst = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+#if DEBUG
     @AppStorage("settings.enableDebugOnLaunch") private var enableDebugOnLaunch = false
+#endif
     @AppStorage("settings.buttonBarRows") private var buttonBarRows: Int = 4
 
     var body: some View {
@@ -87,7 +95,9 @@ struct SettingsView: View {
                 case .shortcuts:  shortcutsView
                 case .fileTypes:  fileTypesView
                 case .scripting:  scriptingView
+#if DEBUG
                 case .advanced:   advancedView
+#endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -150,6 +160,7 @@ struct SettingsView: View {
         }
     }
 
+#if DEBUG
     private var advancedView: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Advanced")
@@ -165,6 +176,7 @@ struct SettingsView: View {
                 .font(.caption)
         }
     }
+#endif
 
     // MARK: - File Types
 

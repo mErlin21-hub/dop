@@ -5,6 +5,13 @@
 - Build: `swift build`
 - Test: `swift test`
 - Run app: `swift run DOpus`
+- Local bundle: `make bundle`
+- Developer ID release: build with `make bundle`, then run
+	`make notarize SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"`
+
+Packaging stages generated artifacts under
+`~/Library/Caches/DOpus/Distribution` and strips extended metadata before signing,
+keeping iCloud Drive metadata from invalidating the bundle signature.
 
 Recommended stable run:
 
@@ -17,8 +24,9 @@ Optional debug run (bridge + event log enabled):
 
 Debug mode toggle:
 
-- `DOPUS_DEBUG=1` enables debug bridge and JSONL event logging.
+- In debug builds, `DOPUS_DEBUG=1` enables the debug bridge and JSONL event logging.
 - Default mode keeps debug disabled to reduce runtime overhead.
+- Release builds always disable debug mode, regardless of the environment.
 
 ## Interaction Shortcuts
 
