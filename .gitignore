@@ -9,6 +9,7 @@ DerivedData/
 *.swiftpm
 Packages/
 Package.resolved
+DOpus.app/
 
 # Xcode user data
 *.xcworkspace/xcuserdata/
