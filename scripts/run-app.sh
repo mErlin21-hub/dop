@@ -9,11 +9,13 @@ if [[ "${1:-}" == "--debug" ]]; then
   debug_flag="1"
 fi
 
-binary_path="$(swift build --show-bin-path)/DOpus"
+# iCloud Drive re-adds FinderInfo to build products inside the repo, which breaks codesign.
+scratch_path="${DOPUS_BUILD_DIR:-$HOME/Library/Caches/DOpus/build}"
+binary_path="$(swift build --scratch-path "$scratch_path" --show-bin-path)/DOpus"
 
 pkill -f "$binary_path" >/dev/null 2>&1 || true
 
-swift build >/dev/null
+swift build --scratch-path "$scratch_path" >/dev/null
 
 if [[ ! -x "$binary_path" ]]; then
   echo "run-app: binary not found at $binary_path"

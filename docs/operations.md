@@ -20,6 +20,10 @@ Recommended stable run:
 
 - `./scripts/run-app.sh`
 
+`run-app.sh` builds into `~/Library/Caches/DOpus/build` (override with
+`DOPUS_BUILD_DIR`) because iCloud Drive re-adds Finder metadata to build
+products inside the repo, which makes ad-hoc codesigning fail.
+
 Optional debug run (bridge + event log enabled):
 
 - `./scripts/run-app.sh --debug`
