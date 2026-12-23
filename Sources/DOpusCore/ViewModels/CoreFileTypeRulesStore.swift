@@ -23,6 +23,35 @@ package final class CoreFileTypeRulesStore: ObservableObject {
 
     package func addRule(_ rule: FileTypeRule) {
         rules.append(rule)
+        rules.sort { $0.priority > $1.priority }
+        save()
+    }
+
+    package func addRule(name: String, condition: MatchCondition, action: FileTypeAction) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackName: String
+        switch condition {
+        case .hasExtension(let ext):
+            fallbackName = "*.\(ext)"
+        case .filenameGlob(let glob):
+            fallbackName = glob
+        case .contentType(let type):
+            fallbackName = type
+        case .sizeRange:
+            fallbackName = "Size Rule"
+        case .dateRange:
+            fallbackName = "Date Rule"
+        }
+        let nextPriority = (rules.map(\.priority).max() ?? -1) + 1
+        let rule = FileTypeRule(
+            name: trimmedName.isEmpty ? fallbackName : trimmedName,
+            conditions: [condition],
+            action: action,
+            priority: nextPriority,
+            isEnabled: true
+        )
+        rules.append(rule)
+        rules.sort { $0.priority > $1.priority }
         save()
     }
 
@@ -33,19 +62,7 @@ package final class CoreFileTypeRulesStore: ObservableObject {
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !ext.isEmpty else { return }
 
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveName = trimmedName.isEmpty ? "*.\(ext)" : trimmedName
-
-        let nextPriority = (rules.map(\.priority).max() ?? -1) + 1
-        let rule = FileTypeRule(
-            name: effectiveName,
-            conditions: [.hasExtension(ext)],
-            action: action,
-            priority: nextPriority,
-            isEnabled: true
-        )
-        rules.append(rule)
-        save()
+        addRule(name: name, condition: .hasExtension(ext), action: action)
     }
 
     package func remove(id: UUID) {

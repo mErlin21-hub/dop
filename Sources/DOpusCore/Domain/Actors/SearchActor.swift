@@ -197,25 +197,24 @@ package actor SearchActor {
         in scope: URL
     ) -> AsyncThrowingStream<FileEntry, Error> {
         AsyncThrowingStream { continuation in
-            Task.detached(priority: .userInitiated) { [weak self] in
-                do {
-                    guard let self else {
-                        continuation.finish(throwing: CancellationError())
-                        return
-                    }
-
-                    // Build MDQuery predicate
-                    let predicate = buildSpotlightPredicate(query: query)
-                    await self.performSpotlightSearch(
-                        predicate: predicate,
-                        scope: scope,
-                        continuation: continuation
-                    )
-
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
+            let task = Task.detached(priority: .userInitiated) { [weak self] in
+                guard let self else {
+                    continuation.finish(throwing: CancellationError())
+                    return
                 }
+
+                // Build MDQuery predicate
+                let predicate = self.buildSpotlightPredicate(query: query)
+                await self.performSpotlightSearch(
+                    predicate: predicate,
+                    scope: scope,
+                    continuation: continuation
+                )
+
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
             }
         }
     }
@@ -232,65 +231,14 @@ package actor SearchActor {
         scope: URL,
         continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
     ) async {
-        let mdQuery = NSMetadataQuery()
-        mdQuery.predicate = NSPredicate(format: predicate)
-        mdQuery.searchScopes = [scope.path]
-
-        let notificationCenter = NotificationCenter.default
-        var updateObserver: NSObjectProtocol?
-        var finishObserver: NSObjectProtocol?
-
-        updateObserver = notificationCenter.addObserver(
-            forName: NSNotification.Name.NSMetadataQueryDidUpdate,
-            object: mdQuery,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            mdQuery.disableUpdates()
-
-            for i in 0..<mdQuery.resultCount {
-                guard let item = mdQuery.result(at: i) as? NSMetadataItem else { continue }
-                
-                // Extract data from item on main thread immediately
-                guard let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
-                let url = URL(fileURLWithPath: path)
-                let size = (item.value(forAttribute: kMDItemFSSize as String) as? NSNumber) ?? 0
-                let modDate = (item.value(forAttribute: kMDItemContentModificationDate as String) as? Date) ?? Date()
-
-                var isDir: ObjCBool = false
-                fileManager.fileExists(atPath: path, isDirectory: &isDir)
-
-                let fileEntry = FileEntry(
-                    url: url,
-                    isDirectory: isDir.boolValue,
-                    size: size.int64Value,
-                    modificationDate: modDate
-                )
-                
-                continuation.yield(fileEntry)
-            }
-
-            mdQuery.enableUpdates()
+        let session = await MainActor.run {
+            SpotlightQuerySession(
+                predicate: predicate,
+                scope: scope,
+                continuation: continuation
+            )
         }
-
-        finishObserver = notificationCenter.addObserver(
-            forName: NSNotification.Name.NSMetadataQueryDidFinishGathering,
-            object: mdQuery,
-            queue: .main
-        ) { _ in
-            mdQuery.stop()
-            if let obs = updateObserver { notificationCenter.removeObserver(obs) }
-            if let obs = finishObserver { notificationCenter.removeObserver(obs) }
-        }
-
-        mdQuery.start()
-
-        // Give Spotlight time to search
-        try? await Task.sleep(for: .seconds(5))
-
-        mdQuery.stop()
-        if let obs = updateObserver { notificationCenter.removeObserver(obs) }
-        if let obs = finishObserver { notificationCenter.removeObserver(obs) }
+        await session.run(timeout: .seconds(5))
     }
 #else
     package nonisolated func searchSpotlight(
@@ -305,3 +253,102 @@ package actor SearchActor {
     }
 #endif
 }
+
+#if os(macOS)
+@MainActor
+private final class SpotlightQuerySession: NSObject {
+    private let mdQuery = NSMetadataQuery()
+    private let continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
+    private let notificationCenter = NotificationCenter.default
+    private var resumeContinuation: CheckedContinuation<Void, Never>?
+    private var isFinished = false
+
+    init(
+        predicate: String,
+        scope: URL,
+        continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
+    ) {
+        self.continuation = continuation
+        super.init()
+        mdQuery.predicate = NSPredicate(format: predicate)
+        mdQuery.searchScopes = [scope.path]
+    }
+
+    func run(timeout: Duration) async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (checked: CheckedContinuation<Void, Never>) in
+                resumeContinuation = checked
+                notificationCenter.addObserver(
+                    self,
+                    selector: #selector(handleUpdate(_:)),
+                    name: .NSMetadataQueryDidUpdate,
+                    object: mdQuery
+                )
+                notificationCenter.addObserver(
+                    self,
+                    selector: #selector(handleFinish(_:)),
+                    name: .NSMetadataQueryDidFinishGathering,
+                    object: mdQuery
+                )
+                mdQuery.start()
+
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: timeout)
+                    self?.finish()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finish()
+            }
+        }
+    }
+
+    @objc private func handleUpdate(_ notification: Notification) {
+        guard !isFinished else { return }
+        emitCurrentResults()
+    }
+
+    @objc private func handleFinish(_ notification: Notification) {
+        guard !isFinished else { return }
+        emitCurrentResults()
+        finish()
+    }
+
+    private func emitCurrentResults() {
+        mdQuery.disableUpdates()
+        defer { mdQuery.enableUpdates() }
+
+        let fileManager = FileManager.default
+        for i in 0..<mdQuery.resultCount {
+            guard let item = mdQuery.result(at: i) as? NSMetadataItem else { continue }
+            guard let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
+            let url = URL(fileURLWithPath: path)
+            let size = (item.value(forAttribute: kMDItemFSSize as String) as? NSNumber) ?? 0
+            let modDate = (item.value(forAttribute: kMDItemContentModificationDate as String) as? Date) ?? Date()
+
+            var isDir: ObjCBool = false
+            fileManager.fileExists(atPath: path, isDirectory: &isDir)
+
+            let fileEntry = FileEntry(
+                url: url,
+                isDirectory: isDir.boolValue,
+                size: size.int64Value,
+                modificationDate: modDate
+            )
+            continuation.yield(fileEntry)
+        }
+    }
+
+    private func finish() {
+        guard !isFinished else { return }
+        isFinished = true
+        mdQuery.stop()
+        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidUpdate, object: mdQuery)
+        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidFinishGathering, object: mdQuery)
+        let pending = resumeContinuation
+        resumeContinuation = nil
+        pending?.resume()
+    }
+}
+#endif

@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
     @ObservedObject private var shellVars = CoreShellVariablesStore.shared
+    @ObservedObject private var fileTypeRules = CoreFileTypeRulesStore.shared
 #if DEBUG
     @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
 #endif
@@ -70,7 +71,8 @@ struct ContentView: View {
                             viewModel: leftTabs.active,
                             isActive: activePane == .left,
                             onActivate: { activePane = .left },
-                            onDropProviders: { providers in handleDrop(providers: providers, to: .left) }
+                            onDropProviders: { providers in handleDrop(providers: providers, to: .left) },
+                            onOpenEntry: { entry in openEntry(entry, in: leftTabs.active) }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -81,7 +83,8 @@ struct ContentView: View {
                             viewModel: rightTabs.active,
                             isActive: activePane == .right,
                             onActivate: { activePane = .right },
-                            onDropProviders: { providers in handleDrop(providers: providers, to: .right) }
+                            onDropProviders: { providers in handleDrop(providers: providers, to: .right) },
+                            onOpenEntry: { entry in openEntry(entry, in: rightTabs.active) }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -475,7 +478,11 @@ struct ContentView: View {
                 // its selection first; defer so selectedIDs reflects the clicked row.
                 if event.clickCount == 2 {
                     let pane = activeSelectedPane
-                    DispatchQueue.main.async { pane.openSelected() }
+                    DispatchQueue.main.async {
+                        if let entry = pane.selectedEntry {
+                            openEntry(entry, in: pane)
+                        }
+                    }
                 }
                 return event
             }
@@ -550,17 +557,57 @@ struct ContentView: View {
             }
         case .moveToTrash:
             if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
+        case .openSelected:
+            if let entry = activeSelectedPane.selectedEntry { openEntry(entry, in: activeSelectedPane) }
         default:
             activeSelectedPane.dispatch(cmd)
         }
     }
 
+    private func openEntry(_ entry: FileEntry, in pane: PaneViewModel) {
+        if entry.isDirectory {
+            Task { await pane.openEntryIfDirectory(entry) }
+            return
+        }
+
+        let matcher = FileTypeMatcher(rules: fileTypeRules.rules)
+        if let rule = matcher.findMatchingRule(for: entry) {
+            switch rule.action {
+            case .archive:
+                Task { await pane.loadArchive(entry.url) }
+            case .quickLook:
+                pane.quickLook(entry)
+            case .runCommand(let template):
+                handleShellCommand(template: template, label: rule.name, openInTerminal: false, overrideEntries: [entry])
+            case .openWith(let bundleID):
+                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                    NSWorkspace.shared.open([entry.url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+                } else {
+                    Logger.operations.warning("file type rule '\(rule.name, privacy: .public)' app not found for bundleID \(bundleID, privacy: .public); opening with default app")
+                    NSWorkspace.shared.open(entry.url)
+                }
+            }
+            return
+        }
+
+        if pane.isArchive(entry) {
+            Task { await pane.loadArchive(entry.url) }
+        } else {
+            NSWorkspace.shared.open(entry.url)
+        }
+    }
+
     // MARK: - Shell command execution via CommandEngineActor
 
-    private func handleShellCommand(template: String, label: String, openInTerminal: Bool) {
+    private func handleShellCommand(
+        template: String,
+        label: String,
+        openInTerminal: Bool,
+        overrideEntries: [FileEntry]? = nil
+    ) {
         let src = activeSelectedPane
         let dst = activePane == .left ? rightTabs.active : leftTabs.active
-        let selectedEntries = Array(src.entries.filter { src.selectedIDs.contains($0.id) })
+        let selectedEntries = overrideEntries ?? Array(src.entries.filter { src.selectedIDs.contains($0.id) })
         let operationLabel = label.isEmpty ? template : label
 
         let context = CommandContext(

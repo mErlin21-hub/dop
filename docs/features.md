@@ -82,7 +82,8 @@ Custom file type rules enable powerful file handling automation.
 - **Actions**: Open with specific app, run custom command, show Quick Look, or treat as archive
 - **Priority System**: Rules evaluated top-to-bottom; custom rules override defaults
 - **Archive Detection**: Automatic `.zip`, `.tar`, `.7z` detection with custom type matching
-- **Persistent Configuration**: Rules stored in UserDefaults and synced via iCloud
+- **Persistent Configuration**: Rules stored in UserDefaults (`settings.fileTypeRules`) and synced via iCloud Drive (`SettingsSyncService`)
+- **macOS Open Dispatch**: Opening a file via double-click, Return, or context menu evaluates `FileTypeMatcher` rules in priority order (`openWith`, `runCommand`, `quickLook`, `archive`) before falling back to built-in archive browsing or the default app
 
 ### Extended Archive Support (.tar, .7z, and More)
 
@@ -125,11 +126,10 @@ DOpus commands exposed to macOS Shortcuts, Siri, and Automations.
 
 ### Settings Panels (Expanded)
 
-Two new configuration sections in Settings window.
+Two configuration sections wired in the macOS Settings window (`SettingsView.swift`).
 
-- **File Types Panel**: Browse custom rules, add new type matchers, configure archive handling
-- **Scripting Panel**: View AppleScript dictionary, Shortcuts integration status, manage environment variables
-- **Archive Format Configuration**: Select supported formats, password-protected archive options
+- **File Types Panel**: Displays supported archive formats, adds custom rules (extension or filename glob) with actions (Open With App + app picker, Run Shell Command, Quick Look, Treat as Archive), and manages existing rules (enable/disable, priority reorder, delete) backed by `CoreFileTypeRulesStore`
+- **Scripting Panel**: Manages global `{v:name}` environment variables backed by `CoreShellVariablesStore`, lists the implemented Shortcuts App Intents, and documents shell/scripting actors (no `.sdef` dictionary bundled yet)
 
 ## Phase 1–2 Features (Below)
 
@@ -360,7 +360,7 @@ Syncs user preferences and favorites across machines via iCloud Drive. No Apple 
 - On launch: imports from cloud file if it is newer than the last import (first launch on a new machine auto-populates all settings).
 - On any settings change: exports immediately.
 - File watcher (`DispatchSource`): picks up changes pushed from another machine while the app is running.
-- Synced: all 9 preference keys + favorites list.
+- Synced: all 9 preference keys, favorites list, button bar layout, shell variables, and file type rules.
 - Not synced: pane paths and sort orders (machine-specific state).
 - `FavoritesStore` reloads automatically when cloud settings arrive.
 

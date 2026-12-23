@@ -18,12 +18,37 @@ package struct SyncedSettings: Codable {
     package var buttonBarRows: Int = 4
     package var favorites: [Favorite] = []
     package var buttonBarSlots: [[ButtonSlot]] = []
+    package var shellVariables: [String: String] = [:]
+    package var fileTypeRules: [FileTypeRule] = []
+}
+
+extension SyncedSettings {
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        showFavorites          = try container.decodeIfPresent(Bool.self, forKey: .showFavorites) ?? true
+        foldersFirst           = try container.decodeIfPresent(Bool.self, forKey: .foldersFirst) ?? true
+        showOperationLog       = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
+        showSystemStatusFooter = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
+        showSelectedSummary    = try container.decodeIfPresent(Bool.self, forKey: .showSelectedSummary) ?? true
+        defaultConflictPolicy  = try container.decodeIfPresent(String.self, forKey: .defaultConflictPolicy) ?? ConflictPolicy.ask.rawValue
+        confirmMoveToTrash     = try container.decodeIfPresent(Bool.self, forKey: .confirmMoveToTrash) ?? true
+        enableDebugOnLaunch    = try container.decodeIfPresent(Bool.self, forKey: .enableDebugOnLaunch) ?? false
+        buttonBarRows          = try container.decodeIfPresent(Int.self, forKey: .buttonBarRows) ?? 4
+        favorites              = try container.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
+        buttonBarSlots         = try container.decodeIfPresent([[ButtonSlot]].self, forKey: .buttonBarSlots) ?? []
+        shellVariables         = try container.decodeIfPresent([String: String].self, forKey: .shellVariables) ?? [:]
+        fileTypeRules          = try container.decodeIfPresent([FileTypeRule].self, forKey: .fileTypeRules) ?? []
+    }
 }
 
 package extension SyncedSettings {
-    package static func fromDefaults(_ ud: UserDefaults = .standard) -> SyncedSettings {
+    static func fromDefaults(_ ud: UserDefaults = .standard) -> SyncedSettings {
         let favData = ud.data(forKey: "settings.favorites") ?? Data()
         let favs    = (try? JSONDecoder().decode([Favorite].self, from: favData)) ?? []
+        let shellVars = ud.data(forKey: "settings.shellVariables")
+            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        let fileRules = ud.data(forKey: "settings.fileTypeRules")
+            .flatMap { try? JSONDecoder().decode([FileTypeRule].self, from: $0) } ?? []
         return SyncedSettings(
             showFavorites:          ud.object(forKey: "settings.showFavorites")          as? Bool   ?? true,
             foldersFirst:           ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
@@ -36,11 +61,13 @@ package extension SyncedSettings {
             buttonBarRows:          ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
             favorites:              favs,
             buttonBarSlots:         (ud.data(forKey: "settings.buttonBarSlots")
-                                        .flatMap { try? JSONDecoder().decode([[ButtonSlot]].self, from: $0) }) ?? []
+                                        .flatMap { try? JSONDecoder().decode([[ButtonSlot]].self, from: $0) }) ?? [],
+            shellVariables:         shellVars,
+            fileTypeRules:          fileRules
         )
     }
 
-    package func applyToDefaults(_ ud: UserDefaults = .standard) {
+    func applyToDefaults(_ ud: UserDefaults = .standard) {
         ud.set(showFavorites,          forKey: "settings.showFavorites")
         ud.set(foldersFirst,           forKey: "settings.foldersFirst")
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
@@ -57,6 +84,12 @@ package extension SyncedSettings {
            let data = try? JSONEncoder().encode(buttonBarSlots) {
             ud.set(data, forKey: "settings.buttonBarSlots")
         }
+        if let data = try? JSONEncoder().encode(shellVariables) {
+            ud.set(data, forKey: "settings.shellVariables")
+        }
+        if let data = try? JSONEncoder().encode(fileTypeRules) {
+            ud.set(data, forKey: "settings.fileTypeRules")
+        }
     }
 }
 
@@ -65,7 +98,7 @@ package extension SyncedSettings {
 package extension Notification.Name {
     /// Posted on the main thread after cloud settings have been imported into UserDefaults.
     /// Observers (e.g. FavoritesStore) should reload their state when this fires.
-    package static let dopusCloudSettingsDidChange = Notification.Name("dopus.cloudSettingsDidChange")
+    static let dopusCloudSettingsDidChange = Notification.Name("dopus.cloudSettingsDidChange")
 }
 
 // MARK: - Sync service

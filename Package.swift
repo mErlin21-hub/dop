@@ -31,8 +31,7 @@ let package = Package(
         .executableTarget(
             name: "DOpusMacOS",
             dependencies: ["DOpusCore"],
-            path: "Sources/DOpusMacOS",
-            exclude: ["DOpus.entitlements"]
+            path: "Sources/DOpusMacOS"
         ),
         // iPadOS / iOS application.
         .executableTarget(

@@ -8,6 +8,7 @@ struct FileListPaneView: View {
     let isActive: Bool
     let onActivate: () -> Void
     let onDropProviders: ([NSItemProvider]) -> Bool
+    var onOpenEntry: ((FileEntry) -> Void)? = nil
 
     @State private var lastSelectedID: String?
     @FocusState private var pathFocused: Bool
@@ -382,6 +383,10 @@ struct FileListPaneView: View {
     }
 
     private func open(_ entry: FileEntry) {
+        if let onOpenEntry {
+            onOpenEntry(entry)
+            return
+        }
         if entry.isDirectory || viewModel.isArchive(entry) {
             Task { await viewModel.navigateTo(entry.url) }
             return

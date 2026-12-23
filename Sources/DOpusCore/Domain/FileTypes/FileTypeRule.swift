@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// Defines how to match a file and what action to take
-package struct FileTypeRule: Codable, Identifiable {
+package struct FileTypeRule: Codable, Identifiable, Sendable {
     package let id: UUID
     package var name: String
     package var conditions: [MatchCondition]
@@ -32,7 +32,7 @@ package struct FileTypeRule: Codable, Identifiable {
 }
 
 /// Conditions for matching a file
-package enum MatchCondition: Codable, Hashable {
+package enum MatchCondition: Codable, Hashable, Sendable {
     case contentType(String)  // UTType identifier
     case filenameGlob(String)  // e.g., "*.txt"
     case sizeRange(ClosedRange<Int64>)
@@ -96,7 +96,7 @@ package enum MatchCondition: Codable, Hashable {
 }
 
 /// Action to perform when a file matches
-package enum FileTypeAction: Codable {
+package enum FileTypeAction: Codable, Sendable {
     case openWith(bundleID: String)  // Open with specific app
     case runCommand(template: String)  // Run command template
     case quickLook  // Show Quick Look preview

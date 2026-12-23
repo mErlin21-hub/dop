@@ -24,7 +24,7 @@ struct CompactOperationStrip: View {
                 Group {
                     switch op.state {
                     case .running:
-                        if let frac = op.progress {
+                        if op.progress != nil {
                             Text("\(op.kind.label)  \(op.currentItem.isEmpty ? op.description : op.currentItem)")
                                 .lineLimit(1)
                                 .truncationMode(.middle)

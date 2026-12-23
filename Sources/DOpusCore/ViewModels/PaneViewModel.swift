@@ -227,7 +227,7 @@ package final class PaneViewModel: ObservableObject {
     /// Check if file is an archive.
     package func isArchive(_ entry: FileEntry) -> Bool {
         let ext = entry.url.pathExtension.lowercased()
-        return ext == "zip" || ext == "tar" || ext == "gz" || ext == "7z"
+        return ["zip", "tar", "gz", "bz2", "xz", "7z"].contains(ext)
     }
 
     /// Handle double-click navigation: archive files or directories.

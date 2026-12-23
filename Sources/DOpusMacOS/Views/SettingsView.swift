@@ -1,5 +1,7 @@
 import DOpusCore
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case general
@@ -45,6 +47,32 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @State private var selection: SettingsSection? = .general
+    @ObservedObject private var fileTypeRules = CoreFileTypeRulesStore.shared
+    @ObservedObject private var shellVars = CoreShellVariablesStore.shared
+
+    @State private var newRuleName = ""
+    @State private var newRuleMatchType: RuleMatchType = .ext
+    @State private var newRulePattern = ""
+    @State private var newRuleActionType: RuleActionType = .openWith
+    @State private var newRuleBundleID = ""
+    @State private var newRuleCommand = ""
+
+    @State private var newVarName = ""
+    @State private var newVarValue = ""
+
+    private enum RuleMatchType: String, CaseIterable, Identifiable {
+        case ext = "Extension"
+        case glob = "Filename Glob"
+        var id: String { rawValue }
+    }
+
+    private enum RuleActionType: String, CaseIterable, Identifiable {
+        case openWith = "Open With App"
+        case runCommand = "Run Shell Command"
+        case quickLook = "Quick Look"
+        case archive = "Treat as Archive"
+        var id: String { rawValue }
+    }
 
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
@@ -180,33 +208,215 @@ struct SettingsView: View {
 
     // MARK: - File Types
 
+    private var canAddRule: Bool {
+        let pattern = newRulePattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pattern.isEmpty else { return false }
+        switch newRuleActionType {
+        case .openWith:
+            return !newRuleBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .runCommand:
+            return !newRuleCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .quickLook, .archive:
+            return true
+        }
+    }
+
     private var fileTypesView: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("File Types")
                 .font(.title2.weight(.semibold))
 
-            Text("Define custom rules for file type detection and actions. Rules are evaluated top-to-bottom by priority.")
+            Text("Define custom rules for file type detection and actions. Rules are evaluated top-to-bottom by priority when opening files.")
                 .foregroundStyle(.secondary)
                 .font(.caption)
 
             Form {
                 Section(header: Text("Archive Formats")) {
-                    Text("Supported: .zip, .tar, .tar.gz, .tar.bz2, .tar.xz, .7z")
+                    Text("Built-in browsing & extraction: .zip, .tar, .tar.gz, .tar.bz2, .tar.xz, .7z")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section(header: Text("Add Rule")) {
+                    TextField("Rule name (optional)", text: $newRuleName)
+
+                    Picker("Match", selection: $newRuleMatchType) {
+                        ForEach(RuleMatchType.allCases) { matchType in
+                            Text(matchType.rawValue).tag(matchType)
+                        }
+                    }
+
+                    TextField(
+                        newRuleMatchType == .ext ? "Extension (e.g. pdf, md)" : "Glob pattern (e.g. *.log, README*)",
+                        text: $newRulePattern
+                    )
+
+                    Picker("Action", selection: $newRuleActionType) {
+                        ForEach(RuleActionType.allCases) { actionType in
+                            Text(actionType.rawValue).tag(actionType)
+                        }
+                    }
+
+                    switch newRuleActionType {
+                    case .openWith:
+                        HStack {
+                            TextField("Bundle ID (e.g. com.apple.TextEdit)", text: $newRuleBundleID)
+                            Button("Choose App…") {
+                                chooseApplicationForRule()
+                            }
+                        }
+                    case .runCommand:
+                        TextField("Command template (e.g. open -a Preview {p})", text: $newRuleCommand)
+                        Text("Supports tokens: {f} filename, {p} path, {s} source dir, {d} dest dir, {v:name} variable.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    case .quickLook, .archive:
+                        EmptyView()
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button("Add Rule") {
+                            addCustomRule()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canAddRule)
+                    }
                 }
 
                 Section(header: Text("Custom Rules")) {
-                    HStack {
-                        Text("Create rules to handle specific file types with custom commands")
+                    if fileTypeRules.rules.isEmpty {
+                        Text("No custom rules defined yet. Matching falls back to built-in archive detection and the default macOS app.")
                             .font(.caption)
-                        Spacer()
-                        Button("Configure") {}
-                            .buttonStyle(.bordered)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(fileTypeRules.rules.enumerated()), id: \.element.id) { index, rule in
+                            HStack(spacing: 10) {
+                                Toggle("", isOn: Binding(
+                                    get: { rule.isEnabled },
+                                    set: { fileTypeRules.setEnabled(id: rule.id, enabled: $0) }
+                                ))
+                                .labelsHidden()
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(rule.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(rule.isEnabled ? .primary : .secondary)
+                                    Text("\(conditionSummary(for: rule.conditions)) → \(actionSummary(for: rule.action))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    fileTypeRules.move(fromOffsets: IndexSet(integer: index), toOffset: index - 1)
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(index == 0)
+                                .help("Move rule higher priority")
+
+                                Button {
+                                    fileTypeRules.move(fromOffsets: IndexSet(integer: index), toOffset: index + 2)
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(index == fileTypeRules.rules.count - 1)
+                                .help("Move rule lower priority")
+
+                                Button(role: .destructive) {
+                                    fileTypeRules.remove(id: rule.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Remove rule")
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
             }
             .formStyle(.grouped)
+        }
+    }
+
+    private func chooseApplicationForRule() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK,
+           let url = panel.url,
+           let bundleID = Bundle(url: url)?.bundleIdentifier {
+            newRuleBundleID = bundleID
+        }
+    }
+
+    private func addCustomRule() {
+        let rawPattern = newRulePattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawPattern.isEmpty else { return }
+
+        let condition: MatchCondition
+        switch newRuleMatchType {
+        case .ext:
+            let cleaned = rawPattern
+                .lowercased()
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            guard !cleaned.isEmpty else { return }
+            condition = .hasExtension(cleaned)
+        case .glob:
+            condition = .filenameGlob(rawPattern)
+        }
+
+        let action: FileTypeAction
+        switch newRuleActionType {
+        case .openWith:
+            let bundleID = newRuleBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bundleID.isEmpty else { return }
+            action = .openWith(bundleID: bundleID)
+        case .runCommand:
+            let template = newRuleCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !template.isEmpty else { return }
+            action = .runCommand(template: template)
+        case .quickLook:
+            action = .quickLook
+        case .archive:
+            action = .archive
+        }
+
+        fileTypeRules.addRule(name: newRuleName, condition: condition, action: action)
+        newRuleName = ""
+        newRulePattern = ""
+        newRuleBundleID = ""
+        newRuleCommand = ""
+    }
+
+    private func conditionSummary(for conditions: [MatchCondition]) -> String {
+        conditions.map { condition in
+            switch condition {
+            case .hasExtension(let ext): return "*.\(ext)"
+            case .filenameGlob(let glob): return glob
+            case .contentType(let uti): return uti
+            case .sizeRange(let range): return "\(range.lowerBound)–\(range.upperBound) B"
+            case .dateRange: return "Date range"
+            }
+        }.joined(separator: " & ")
+    }
+
+    private func actionSummary(for action: FileTypeAction) -> String {
+        switch action {
+        case .openWith(let bundleID): return "Open with \(bundleID)"
+        case .runCommand(let template): return "Run: \(template)"
+        case .quickLook: return "Quick Look"
+        case .archive: return "Open as archive"
         }
     }
 
@@ -218,32 +428,66 @@ struct SettingsView: View {
                 .font(.title2.weight(.semibold))
 
             Form {
-                Section(header: Text("AppleScript Support")) {
-                    Text("DOpus exposes an AppleScript dictionary with 120+ commands")
+                Section(header: Text("Environment Variables")) {
+                    Text("Define variables expanded as {v:name} in button bar shell commands and file type command rules.")
                         .font(.caption)
-                    Text("Access via: tell application \"DOpus\" to ...")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        TextField("Variable name", text: $newVarName)
+                        TextField("Value", text: $newVarValue)
+                        Button {
+                            shellVars.set(newVarName, to: newVarValue)
+                            newVarName = ""
+                            newVarValue = ""
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .disabled(newVarName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help("Add or update variable")
+                    }
+
+                    if shellVars.variables.isEmpty {
+                        Text("No custom variables defined yet.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(shellVars.variables.keys.sorted(), id: \.self) { key in
+                            HStack(spacing: 8) {
+                                Text("{v:\(key)}")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text(shellVars.variables[key] ?? "")
+                                    .font(.system(.body, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Button(role: .destructive) {
+                                    shellVars.remove(key)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Remove \(key)")
+                            }
+                        }
+                    }
                 }
 
                 Section(header: Text("Shortcuts Integration")) {
-                    Text("All DOpus commands available as Shortcuts app actions")
+                    Text("Available App Intents: Copy Files, Move Files, Delete Files, Navigate, Search Files (Spotlight), and Create Archive (.zip).")
                         .font(.caption)
-                    Text("Use in Focus filters, automations, and custom shortcuts")
+                    Text("Compose them in the Shortcuts app, Siri, or Focus automations.")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
 
-                Section(header: Text("Environment Variables")) {
-                    Text("Set custom variables available in shell commands and scripts")
+                Section(header: Text("Scripting & Shell Automation")) {
+                    Text("Button bar slots and file type rules run shell templates via CommandEngineActor with token expansion ({f}, {F}, {p}, {P}, {s}, {d}, {v:name}).")
                         .font(.caption)
-                    HStack {
-                        TextField("Variable name", text: .constant(""))
-                        TextField("Value", text: .constant(""))
-                        Button(action: {}) {
-                            Image(systemName: "plus")
-                        }
-                    }
+                    Text("ScriptingBridgeActor supports executing AppleScript, JXA, and shell scripts programmatically (no .sdef dictionary is bundled yet).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
