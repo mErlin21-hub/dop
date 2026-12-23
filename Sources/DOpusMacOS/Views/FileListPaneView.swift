@@ -19,238 +19,278 @@ struct FileListPaneView: View {
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !title.isEmpty {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.headline)
-                    if isActive {
-                        Text("Active")
-                            .font(.caption2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.2))
-                            .clipShape(Capsule())
+        VStack(alignment: .leading, spacing: 0) {
+            // Header area (nav + path + filter + stats)
+            VStack(alignment: .leading, spacing: 7) {
+                if !title.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.headline)
+                        if isActive {
+                            Text("Active")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.16))
+                                .foregroundStyle(Color.accentColor)
+                                .clipShape(Capsule())
+                        }
                     }
                 }
-            }
 
-            HStack(spacing: 8) {
-                Button {
-                    Task { await viewModel.goBack() }
-                } label: {
-                    Image(systemName: "chevron.left")
-                }
-                .help("Back")
-                .disabled(!viewModel.canGoBack)
-
-                Button {
-                    Task { await viewModel.goForward() }
-                } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .help("Forward")
-                .disabled(!viewModel.canGoForward)
-
-                Button {
-                    Task { await viewModel.goUp() }
-                } label: {
-                    Image(systemName: "arrow.up")
-                }
-                .help("Up")
-
-                Button {
-                    guard let selectedDirectoryEntry else { return }
-                    Task { await viewModel.openEntryIfDirectory(selectedDirectoryEntry) }
-                } label: {
-                    Image(systemName: "arrow.turn.down.right")
-                }
-                .help("Open Selected Folder")
-                .disabled(selectedDirectoryEntry == nil)
-
-                Button {
-                    if let picked = pickFolder() {
-                        Task { await viewModel.navigate(to: picked) }
+                // Row 1: Grouped navigation pill + rounded path bar
+                HStack(spacing: 7) {
+                    HStack(spacing: 1) {
+                        NavIconButton(systemName: "chevron.left", help: "Back", isDisabled: !viewModel.canGoBack) {
+                            Task { await viewModel.goBack() }
+                        }
+                        NavIconButton(systemName: "chevron.right", help: "Forward", isDisabled: !viewModel.canGoForward) {
+                            Task { await viewModel.goForward() }
+                        }
+                        NavIconButton(systemName: "arrow.up", help: "Up", isDisabled: !viewModel.canGoUp) {
+                            Task { await viewModel.goUp() }
+                        }
                     }
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .help("Choose Folder")
+                    .padding(2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.primary.opacity(0.09), lineWidth: 0.75)
+                    )
 
-                TextField("Path", text: $viewModel.pathText)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($pathFocused)
-                        .onSubmit {
-                            let sug = viewModel.pathSuggestions
-                            if suggestionIndex >= 0 && suggestionIndex < sug.count {
-                                applyCompletion(sug[suggestionIndex])
-                            } else {
-                                viewModel.clearPathSuggestions()
-                                suggestionIndex = -1
-                                Task { await viewModel.navigateToCurrentPathField() }
+                    HStack(spacing: 6) {
+                        Button {
+                            if let picked = pickFolder() {
+                                Task { await viewModel.navigate(to: picked) }
                             }
+                        } label: {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
                         }
-                        .onChange(of: viewModel.pathText) {
-                            if pathFocused {
-                                viewModel.computePathSuggestions()
-                                suggestionIndex = -1
-                            }
-                        }
-                        .onChange(of: pathFocused) { _, focused in
-                            if !focused {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        .buttonStyle(.plain)
+                        .help("Choose Folder")
+
+                        TextField("Path", text: $viewModel.pathText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12, design: .monospaced))
+                            .focused($pathFocused)
+                            .onSubmit {
+                                let sug = viewModel.pathSuggestions
+                                if suggestionIndex >= 0 && suggestionIndex < sug.count {
+                                    applyCompletion(sug[suggestionIndex])
+                                } else {
                                     viewModel.clearPathSuggestions()
+                                    suggestionIndex = -1
+                                    Task { await viewModel.navigateToCurrentPathField() }
+                                }
+                            }
+                            .onChange(of: viewModel.pathText) {
+                                if pathFocused {
+                                    viewModel.computePathSuggestions()
                                     suggestionIndex = -1
                                 }
                             }
-                        }
-                        .onKeyPress(.downArrow) {
-                            let cap = min(viewModel.pathSuggestions.count, 10)
-                            guard cap > 0 else { return .ignored }
-                            suggestionIndex = min(suggestionIndex + 1, cap - 1)
-                            return .handled
-                        }
-                        .onKeyPress(.upArrow) {
-                            guard !viewModel.pathSuggestions.isEmpty else { return .ignored }
-                            if suggestionIndex > 0 { suggestionIndex -= 1 }
-                            else { suggestionIndex = -1 }
-                            return .handled
-                        }
-                        .onKeyPress(.escape) {
+                            .onChange(of: pathFocused) { _, focused in
+                                if !focused {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                        viewModel.clearPathSuggestions()
+                                        suggestionIndex = -1
+                                    }
+                                }
+                            }
+                            .onKeyPress(.downArrow) {
+                                let cap = min(viewModel.pathSuggestions.count, 10)
+                                guard cap > 0 else { return .ignored }
+                                suggestionIndex = min(suggestionIndex + 1, cap - 1)
+                                return .handled
+                            }
+                            .onKeyPress(.upArrow) {
+                                guard !viewModel.pathSuggestions.isEmpty else { return .ignored }
+                                if suggestionIndex > 0 { suggestionIndex -= 1 }
+                                else { suggestionIndex = -1 }
+                                return .handled
+                            }
+                            .onKeyPress(.escape) {
+                                viewModel.clearPathSuggestions()
+                                suggestionIndex = -1
+                                return .handled
+                            }
+
+                        Button {
                             viewModel.clearPathSuggestions()
                             suggestionIndex = -1
-                            return .handled
+                            Task { await viewModel.navigateToCurrentPathField() }
+                        } label: {
+                            Image(systemName: "arrow.right.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
                         }
-                        .overlay(alignment: .topLeading) {
-                            if pathFocused && !viewModel.pathSuggestions.isEmpty {
-                                PathCompletionList(
-                                    suggestions: viewModel.pathSuggestions,
-                                    selectedIndex: $suggestionIndex,
-                                    onSelect: { applyCompletion($0) }
-                                )
-                                .offset(y: 28)
+                        .buttonStyle(.plain)
+                        .help("Go to Path")
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.primary.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(pathFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.10), lineWidth: pathFocused ? 1.25 : 0.75)
+                    )
+                    .overlay(alignment: .topLeading) {
+                        if pathFocused && !viewModel.pathSuggestions.isEmpty {
+                            PathCompletionList(
+                                suggestions: viewModel.pathSuggestions,
+                                selectedIndex: $suggestionIndex,
+                                onSelect: { applyCompletion($0) }
+                            )
+                            .offset(y: 30)
+                        }
+                    }
+                }
+                .zIndex(2)
+
+                // Row 2: Quick filter, Search toggle, and tabular summary stats
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                        TextField("Quick filter", text: $viewModel.quickFilter)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11.5))
+                        if !viewModel.quickFilter.isEmpty {
+                            Button {
+                                viewModel.quickFilter = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.tertiary)
                             }
+                            .buttonStyle(.plain)
+                            .help("Clear filter")
                         }
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .frame(maxWidth: 190)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.primary.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.primary.opacity(0.09), lineWidth: 0.75)
+                    )
 
-                Button("Load") {
-                    Task { await viewModel.navigateToCurrentPathField() }
+                    Button {
+                        showSearch.toggle()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(showSearch ? Color.accentColor : Color.secondary)
+                            .frame(width: 24, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(showSearch ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(showSearch ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.09), lineWidth: 0.75)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Toggle Search")
+
+                    Spacer(minLength: 8)
+
+                    Text("\(viewModel.folderCount) folders · \(viewModel.fileCount) files · \(ByteCountFormatter.string(fromByteCount: viewModel.totalFileByteCount, countStyle: .file))")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .zIndex(1)
-
-            HStack(spacing: 8) {
-                TextField("Quick filter", text: $viewModel.quickFilter)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 200)
-
-                Button(action: { showSearch.toggle() }) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(showSearch ? .accentColor : .secondary)
-                }
-                .help("Toggle Search")
-
-                Spacer()
-
-                Text("Folders: \(viewModel.folderCount)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Files: \(viewModel.fileCount)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Bytes: \(ByteCountFormatter.string(fromByteCount: viewModel.totalFileByteCount, countStyle: .file))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .zIndex(2)
 
             if showSearch {
                 Divider()
-                    .padding(.vertical, 4)
                 SearchUIView(paneVM: viewModel)
                     .frame(height: 150)
-                Divider()
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
             }
 
             if let errorMessage = viewModel.errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                    Text(errorMessage)
+                        .font(.caption)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.red.opacity(0.08))
             }
+
+            Divider()
 
             Table(viewModel.displayedEntries, selection: $viewModel.selectedIDs, sortOrder: $viewModel.sortDescriptors) {
                 TableColumn("") { entry in
-                    Image(systemName: "line.3.horizontal")
-                        .foregroundStyle(.tertiary)
-                        .help("Drag")
-                        .onDrag {
-                            NSItemProvider(object: entry.url as NSURL)
-                        }
+                    if entry.isParentNavigation {
+                        Color.clear
+                    } else {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.quaternary)
+                            .help("Drag")
+                            .onDrag {
+                                NSItemProvider(object: entry.url as NSURL)
+                            }
+                    }
                 }
-                .width(min: 20, ideal: 24, max: 28)
+                .width(min: 20, ideal: 22, max: 26)
 
                 TableColumn("Name", value: \.name) { entry in
                     Group {
-                        if entry.id == viewModel.renamingID {
+                        if entry.isParentNavigation {
+                            let icon = iconInfo(for: entry)
+                            HStack(spacing: 6) {
+                                Image(systemName: icon.symbol)
+                                    .foregroundStyle(icon.color)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .frame(width: 16, alignment: .center)
+                                Text(entry.name)
+                                    .fontWeight(.medium)
+                                    .lineLimit(1)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("Parent folder")
+                            .accessibilityHint("Double-tap or press Return to go up one folder.")
+                        } else if entry.id == viewModel.renamingID {
                             InlineRenameField(viewModel: viewModel)
                         } else {
+                            let icon = iconInfo(for: entry)
                             HStack(spacing: 6) {
-                                Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
-                                    .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
+                                Image(systemName: icon.symbol)
+                                    .foregroundStyle(icon.color)
+                                    .font(.system(size: 12.5))
+                                    .frame(width: 16, alignment: .center)
                                 Text(entry.name)
                                     .lineLimit(1)
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(accessibilityLabel(for: entry))
                             .accessibilityHint(entry.isDirectory ? "Folder. Double-tap to open." : "File. Double-tap to open.")
-                            .contextMenu {
-                                if entry.isDirectory {
-                                    Button("Open Folder") { open(entry) }
-                                    Button("Add to Favorites") {
-                                        FavoritesStore.shared.add(path: entry.url.path)
-                                    }
-                                } else {
-                                    Button("Open") { open(entry) }
-                                    Button("Quick Look") { quickLook(entry) }
-                                }
-
-                                Button("Open in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([entry.url])
-                                }
-
-                                Divider()
-
-                                Button("Copy") {
-                                    let pasteboard = NSPasteboard.general
-                                    pasteboard.clearContents()
-                                    pasteboard.writeObjects([entry.url as NSURL])
-                                }
-
-                                Button("Duplicate") {
-                                    Task { await viewModel.duplicate(entry) }
-                                }
-
-                                Button("Compress \"\(entry.name)\"") {
-                                    Task { await viewModel.compress(entry) }
-                                }
-
-                                Divider()
-
-                                Button("Rename") {
-                                    viewModel.startInlineRename(entry)
-                                }
-
-                                Button("Move to Trash") {
-                                    moveToTrash(entry)
-                                }
-
-                                Divider()
-
-                                Button("Copy Path") {
-                                    let pasteboard = NSPasteboard.general
-                                    pasteboard.clearContents()
-                                    pasteboard.setString(entry.url.path, forType: .string)
-                                }
-                            }
                         }
                     }
                 }
@@ -259,27 +299,34 @@ struct FileListPaneView: View {
                 TableColumn("Kind", value: \.kindText) { entry in
                     Text(entry.kindText)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .width(min: 100, ideal: 140)
+                .width(min: 96, ideal: 130)
 
                 TableColumn("Size", value: \.size) { entry in
                     Text(entry.sizeText)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .width(min: 90, ideal: 120)
+                .width(min: 84, ideal: 110)
 
                 TableColumn("Modified", value: \.sortableModificationDate) { entry in
                     Text(entry.modifiedText)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .width(min: 130, ideal: 170)
+                .width(min: 128, ideal: 160)
 
                 TableColumn("Git") { entry in
                     GitStatusBadge(entry: entry)
                         .accessibilityLabel(entry.gitStatusText.isEmpty ? "No Git changes" : "Git: \(entry.gitStatusText)")
                 }
-                .width(min: 70, ideal: 110, max: 140)
+                .width(min: 68, ideal: 100, max: 130)
+            }
+            .contextMenu(forSelectionType: String.self) { selectedIDs in
+                rowContextMenu(for: selectedIDs)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
@@ -306,39 +353,195 @@ struct FileListPaneView: View {
                 lastSelectedID = selectedID
             }
 
-            HStack {
-                Text(viewModel.currentURL.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .onTapGesture {
-                        onActivate()
-                    }
-                Spacer()
-                Text("\(viewModel.displayedEntries.count)/\(viewModel.entries.count) items | \(viewModel.selectedIDs.count) selected | \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Divider()
 
-            if showSelectedSummary && !selectedNamesSummary.isEmpty {
-                Text("Selected: \(selectedNamesSummary)")
-                    .font(.caption2)
+            // Compact pane footer
+            HStack(spacing: 8) {
+                if showSelectedSummary && !selectedNamesSummary.isEmpty {
+                    Text("Selected: \(selectedNamesSummary)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text(viewModel.currentURL.path)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .onTapGesture {
+                            onActivate()
+                        }
+                }
+                Spacer(minLength: 8)
+                Text("\(viewModel.displayedItemCount)/\(viewModel.entries.count) items · \(viewModel.selectedRealCount) selected · \(ByteCountFormatter.string(fromByteCount: viewModel.selectedByteCount, countStyle: .file))")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(NSColor.windowBackgroundColor).opacity(0.45))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(10)
-        .background(isActive ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.05))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(isActive ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isActive ? 2 : 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title.isEmpty ? "File" : title) pane\(isActive ? ", active" : "")")
         .accessibilityHint("\(viewModel.folderCount) folders, \(viewModel.fileCount) files at \(viewModel.currentURL.lastPathComponent)")
     }
+
+    // MARK: - Context menu (full-row, single & multi-selection)
+
+    @ViewBuilder
+    private func rowContextMenu(for selectedIDs: Set<String>) -> some View {
+        let matched = viewModel.displayedEntries.filter { selectedIDs.contains($0.id) }
+        let realEntries = matched.filter { !$0.isParentNavigation }
+
+        if realEntries.isEmpty && matched.contains(where: \.isParentNavigation) {
+            Button {
+                Task { await viewModel.goUp() }
+            } label: {
+                Label("Open Parent Folder", systemImage: "arrow.turn.left.up")
+            }
+        } else if realEntries.count == 1, let entry = realEntries.first {
+            if entry.isDirectory {
+                Button {
+                    open(entry)
+                } label: {
+                    Label("Open Folder", systemImage: "folder")
+                }
+                Button {
+                    FavoritesStore.shared.add(path: entry.url.path)
+                } label: {
+                    Label("Add to Favorites", systemImage: "star")
+                }
+            } else {
+                Button {
+                    open(entry)
+                } label: {
+                    Label("Open", systemImage: "arrow.up.forward.app")
+                }
+                Button {
+                    quickLook(entry)
+                } label: {
+                    Label("Quick Look", systemImage: "eye")
+                }
+            }
+
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([entry.url])
+            } label: {
+                Label("Open in Finder", systemImage: "magnifyingglass")
+            }
+
+            Divider()
+
+            Button {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.writeObjects([entry.url as NSURL])
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+
+            Button {
+                Task { await viewModel.duplicate(entry) }
+            } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+
+            Button {
+                Task { await viewModel.compress(entry) }
+            } label: {
+                Label("Compress \"\(entry.name)\"", systemImage: "archivebox")
+            }
+
+            Divider()
+
+            Button {
+                viewModel.startInlineRename(entry)
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+
+            Button {
+                moveToTrash([entry])
+            } label: {
+                Label("Move to Trash", systemImage: "trash")
+            }
+
+            Button(role: .destructive) {
+                deletePermanently([entry])
+            } label: {
+                Label("Delete Permanently…", systemImage: "trash.slash")
+            }
+
+            Divider()
+
+            Button {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(entry.url.path, forType: .string)
+            } label: {
+                Label("Copy Path", systemImage: "link")
+            }
+        } else if realEntries.count > 1 {
+            Button {
+                moveToTrash(realEntries)
+            } label: {
+                Label("Move \(realEntries.count) Items to Trash", systemImage: "trash")
+            }
+
+            Button(role: .destructive) {
+                deletePermanently(realEntries)
+            } label: {
+                Label("Delete \(realEntries.count) Items Permanently…", systemImage: "trash.slash")
+            }
+
+            Divider()
+
+            Button {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(realEntries.map(\.url.path).joined(separator: "\n"), forType: .string)
+            } label: {
+                Label("Copy \(realEntries.count) Paths", systemImage: "link")
+            }
+        }
+    }
+
+    // MARK: - File-type iconography
+
+    private func iconInfo(for entry: FileEntry) -> (symbol: String, color: Color) {
+        if entry.isParentNavigation {
+            return ("arrow.turn.left.up", .accentColor)
+        }
+        if entry.isDirectory {
+            return ("folder.fill", Color(nsColor: .systemBlue))
+        }
+        switch entry.url.pathExtension.lowercased() {
+        case "zip", "tar", "gz", "bz2", "xz", "7z", "rar":
+            return ("doc.zipper", .indigo)
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "icns", "tiff", "bmp":
+            return ("photo", .teal)
+        case "mp4", "mov", "mkv", "avi", "webm":
+            return ("film", .pink)
+        case "mp3", "wav", "m4a", "flac", "aac", "ogg":
+            return ("music.note", .orange)
+        case "pdf":
+            return ("doc.richtext", .red)
+        case "swift", "py", "js", "ts", "tsx", "jsx", "rs", "go", "c", "cpp", "h",
+             "java", "kt", "rb", "sh", "zsh", "json", "yaml", "yml", "toml", "xml",
+             "html", "css":
+            return ("chevron.left.forwardslash.chevron.right", .mint)
+        case "md", "txt", "rtf", "log", "csv":
+            return ("doc.text", .secondary)
+        default:
+            return ("doc", .secondary)
+        }
+    }
+
+    // MARK: - Actions & helpers
 
     private func pickFolder() -> URL? {
         let panel = NSOpenPanel()
@@ -361,18 +564,9 @@ struct FileListPaneView: View {
         return parts.joined(separator: ", ")
     }
 
-    private var selectedDirectoryEntry: FileEntry? {
-        guard let id = viewModel.selectedIDs.first,
-              let entry = viewModel.displayedEntries.first(where: { $0.id == id }),
-              entry.isDirectory else {
-            return nil
-        }
-        return entry
-    }
-
     private var selectedNamesSummary: String {
         let names = viewModel.displayedEntries
-            .filter { viewModel.selectedIDs.contains($0.id) }
+            .filter { !$0.isParentNavigation && viewModel.selectedIDs.contains($0.id) }
             .map(\.name)
 
         guard !names.isEmpty else { return "" }
@@ -387,6 +581,10 @@ struct FileListPaneView: View {
             onOpenEntry(entry)
             return
         }
+        if entry.isParentNavigation {
+            Task { await viewModel.goUp() }
+            return
+        }
         if entry.isDirectory || viewModel.isArchive(entry) {
             Task { await viewModel.navigateTo(entry.url) }
             return
@@ -398,28 +596,16 @@ struct FileListPaneView: View {
         viewModel.quickLook(entry)
     }
 
-    private func promptRename(_ entry: FileEntry) {
-        let alert = NSAlert()
-        alert.messageText = "Rename \(entry.name)"
-        alert.informativeText = "Enter a new name:"
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
-
-        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        textField.stringValue = entry.name
-        alert.accessoryView = textField
-
-        if alert.runModal() == .alertFirstButtonReturn {
-            Task { await viewModel.rename(entry, to: textField.stringValue) }
-        }
-    }
-
-    private func moveToTrash(_ entry: FileEntry) {
+    private func moveToTrash(_ entries: [FileEntry]) {
+        guard !entries.isEmpty else { return }
         if confirmMoveToTrash {
             let alert = NSAlert()
-            alert.messageText = "Move \(entry.name) to Trash?"
-            alert.informativeText = "You can restore it later from Trash."
+            if entries.count == 1, let single = entries.first {
+                alert.messageText = "Move \(single.name) to Trash?"
+            } else {
+                alert.messageText = "Move \(entries.count) items to Trash?"
+            }
+            alert.informativeText = "You can restore them later from Trash."
             alert.alertStyle = .warning
             alert.addButton(withTitle: "Move to Trash")
             alert.addButton(withTitle: "Cancel")
@@ -427,19 +613,63 @@ struct FileListPaneView: View {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
 
-        Task { await viewModel.moveToTrash(entry) }
+        Task { await viewModel.moveToTrash(entries) }
+    }
+
+    private func deletePermanently(_ entries: [FileEntry]) {
+        guard !entries.isEmpty else { return }
+        let alert = NSAlert()
+        if entries.count == 1, let single = entries.first {
+            alert.messageText = "Delete \"\(single.name)\" permanently?"
+        } else {
+            alert.messageText = "Delete \(entries.count) items permanently?"
+        }
+        alert.informativeText = "This cannot be undone. Items will bypass the Trash and be removed immediately."
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await viewModel.deletePermanently(entries) }
     }
 
     private func applyCompletion(_ chosen: String) {
         viewModel.pathText = chosen
         suggestionIndex = -1
         if chosen.hasSuffix("/") {
-            // Still a directory prefix — refresh suggestions so the user can drill deeper
             viewModel.computePathSuggestions()
         } else {
             viewModel.clearPathSuggestions()
             Task { await viewModel.navigateToCurrentPathField() }
         }
+    }
+}
+
+// MARK: - Navigation icon button
+
+private struct NavIconButton: View {
+    let systemName: String
+    let help: String
+    let isDisabled: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isDisabled ? .quaternary : (isHovered ? .primary : .secondary))
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(isHovered && !isDisabled ? Color.primary.opacity(0.08) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .help(help)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -488,7 +718,7 @@ private struct PathCompletionList: View {
         .background(bgColor)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(borderColor, lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
     }
 }
 

@@ -41,6 +41,7 @@ struct PadPaneView: View {
                     Image(systemName: "arrow.up")
                         .font(.subheadline)
                 }
+                .disabled(!viewModel.canGoUp)
 
                 Text(viewModel.currentURL.lastPathComponent.isEmpty
                      ? viewModel.currentURL.path
@@ -60,17 +61,25 @@ struct PadPaneView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(viewModel.displayedEntries, id: \.id, selection: $viewModel.selectedIDs) { entry in
-                    PadEntryRow(entry: entry)
-                        .contentShape(Rectangle())
-                        .draggable(entry.url)
-                        .onTapGesture {
-                            onActivate()
-                            if entry.isDirectory || viewModel.isArchive(entry) {
-                                Task { await viewModel.navigateTo(entry.url) }
-                            } else {
-                                viewModel.openSelected()
-                            }
+                    Group {
+                        if entry.isParentNavigation {
+                            PadEntryRow(entry: entry)
+                        } else {
+                            PadEntryRow(entry: entry)
+                                .draggable(entry.url)
                         }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onActivate()
+                        if entry.isParentNavigation {
+                            Task { await viewModel.goUp() }
+                        } else if entry.isDirectory || viewModel.isArchive(entry) {
+                            Task { await viewModel.navigateTo(entry.url) }
+                        } else {
+                            viewModel.openSelected()
+                        }
+                    }
                 }
                 .listStyle(.plain)
                 .environment(\.editMode, .constant(.active))
@@ -78,12 +87,12 @@ struct PadPaneView: View {
 
             // Status bar
             HStack {
-                Text("\(viewModel.displayedEntries.count)/\(viewModel.entries.count) items")
+                Text("\(viewModel.displayedItemCount)/\(viewModel.entries.count) items")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !viewModel.selectedIDs.isEmpty {
-                    Text("\(viewModel.selectedIDs.count) selected")
+                if viewModel.selectedRealCount > 0 {
+                    Text("\(viewModel.selectedRealCount) selected")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -109,13 +118,13 @@ private struct PadEntryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.isDirectory ? "folder.fill" : "doc")
-                .foregroundStyle(entry.isDirectory ? .yellow : .secondary)
+            Image(systemName: entry.isParentNavigation ? "arrow.turn.left.up" : (entry.isDirectory ? "folder.fill" : "doc"))
+                .foregroundStyle(entry.isParentNavigation ? .secondary : (entry.isDirectory ? .yellow : .secondary))
                 .font(.subheadline)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(entry.isParentNavigation ? .medium : .regular))
                     .lineLimit(1)
                 if !entry.isDirectory {
                     Text(entry.sizeText)

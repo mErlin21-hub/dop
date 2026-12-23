@@ -18,17 +18,21 @@ package enum GitStatus: String, Hashable, Sendable {
 // MARK: - FileEntry
 
 package struct FileEntry: Identifiable, Hashable, Sendable {
+    package static let parentNavigationID = "__dopus_parent__"
+
     package let url: URL
     package let isDirectory: Bool
     package let size: Int64
     package let modificationDate: Date?
     package let contentType: UTType
+    package let isParentNavigation: Bool
     package var gitStatus: GitStatus? = nil
 
-    package var id: String { url.path }
-    package var name: String { url.lastPathComponent }
+    package var id: String { isParentNavigation ? Self.parentNavigationID : url.path }
+    package var name: String { isParentNavigation ? ".." : url.lastPathComponent }
 
     package var kindText: String {
+        if isParentNavigation { return "Parent Folder" }
         if isDirectory { return "Folder" }
         let ext = url.pathExtension
         return ext.isEmpty ? "File" : ext.uppercased() + " File"
@@ -52,13 +56,26 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         isDirectory: Bool,
         size: Int64,
         modificationDate: Date?,
-        contentType: UTType = .data
+        contentType: UTType = .data,
+        isParentNavigation: Bool = false
     ) {
         self.url = url
         self.isDirectory = isDirectory
         self.size = size
         self.modificationDate = modificationDate
         self.contentType = contentType
+        self.isParentNavigation = isParentNavigation
+    }
+
+    package static func parentEntry(for parentURL: URL) -> FileEntry {
+        FileEntry(
+            url: parentURL,
+            isDirectory: true,
+            size: 0,
+            modificationDate: nil,
+            contentType: .folder,
+            isParentNavigation: true
+        )
     }
 
     private static let dateFormatter: DateFormatter = {

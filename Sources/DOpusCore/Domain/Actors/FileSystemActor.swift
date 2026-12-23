@@ -109,6 +109,10 @@ package actor FileSystemActor {
         _ = try fileManager.trashItem(at: url, resultingItemURL: nil)
     }
 
+    package func deletePermanently(_ url: URL) throws {
+        try fileManager.removeItem(at: url)
+    }
+
     package func createDirectory(at url: URL) throws {
         try fileManager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
     }

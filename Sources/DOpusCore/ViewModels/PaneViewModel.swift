@@ -106,6 +106,28 @@ package final class PaneViewModel: ObservableObject {
         historyIndex < history.count - 1
     }
 
+    package var canGoUp: Bool {
+        if isInsideArchive { return true }
+        return currentURL.deletingLastPathComponent().path != currentURL.path
+    }
+
+    package var parentNavigationEntry: FileEntry? {
+        if isInsideArchive {
+            let target = archiveURL?.deletingLastPathComponent() ?? fileManager.homeDirectoryForCurrentUser
+            return FileEntry.parentEntry(for: target)
+        }
+        guard canGoUp else { return nil }
+        return FileEntry.parentEntry(for: currentURL.deletingLastPathComponent())
+    }
+
+    package var displayedItemCount: Int {
+        displayedEntries.filter { !$0.isParentNavigation }.count
+    }
+
+    package var selectedRealCount: Int {
+        selectedIDs.subtracting([FileEntry.parentNavigationID]).count
+    }
+
     package var selectedByteCount: Int64 {
         entries
             .filter { selectedIDs.contains($0.id) && !$0.isDirectory }
@@ -214,14 +236,11 @@ package final class PaneViewModel: ObservableObject {
 
     /// Exit archive view and return to normal directory navigation.
     package func exitArchive() async {
+        let exitedArchivePath = archiveURL?.standardizedFileURL.path
+        let target = archiveURL?.deletingLastPathComponent() ?? fileManager.homeDirectoryForCurrentUser
         isInsideArchive = false
         archiveURL = nil
-#if os(iOS) || os(tvOS) || os(watchOS)
-        pathText = NSHomeDirectory()
-#else
-        pathText = fileManager.homeDirectoryForCurrentUser.path
-#endif
-        await load()
+        await navigate(to: target, selecting: exitedArchivePath)
     }
 
     /// Check if file is an archive.
@@ -288,10 +307,14 @@ package final class PaneViewModel: ObservableObject {
             let files = sorted.filter { !$0.isDirectory }
             sorted = dirs + files
         }
+        if let parent = parentNavigationEntry {
+            sorted.insert(parent, at: 0)
+        }
         return sorted
     }
 
     package func startInlineRename(_ entry: FileEntry) {
+        guard !entry.isParentNavigation else { return }
         renamingID = entry.id
         renameText = entry.name
     }
@@ -311,7 +334,7 @@ package final class PaneViewModel: ObservableObject {
         await rename(entry, to: name)
     }
 
-    package func navigate(to url: URL, addToHistory: Bool = true) async {
+    package func navigate(to url: URL, addToHistory: Bool = true, selecting preferredID: String? = nil) async {
         let normalized = url.standardizedFileURL
         pathText = normalized.path
         if !paneLabel.isEmpty {
@@ -338,6 +361,19 @@ package final class PaneViewModel: ObservableObject {
         }
 
         await load()
+        if let preferredID {
+            let normalizedPreferred = URL(fileURLWithPath: preferredID).resolvingSymlinksInPath().standardizedFileURL.path
+            if let match = entries.first(where: {
+                $0.id == preferredID ||
+                $0.url.resolvingSymlinksInPath().standardizedFileURL.path == normalizedPreferred
+            }) {
+                selectedIDs = [match.id]
+            } else if let parentID = parentNavigationEntry?.id {
+                selectedIDs = [parentID]
+            }
+        } else if let parentID = parentNavigationEntry?.id {
+            selectedIDs = [parentID]
+        }
     }
 
     package func goBack() async {
@@ -357,13 +393,22 @@ package final class PaneViewModel: ObservableObject {
     }
 
     package func goUp() async {
+        if isInsideArchive {
+            await exitArchive()
+            return
+        }
+        let exitedPath = currentURL.path
         let parent = currentURL.deletingLastPathComponent()
         guard parent.path != currentURL.path else { return }
-        await DebugEventLogger.shared.log(category: "pane", action: "up", payload: ["from": currentURL.path, "to": parent.path])
-        await navigate(to: parent)
+        await DebugEventLogger.shared.log(category: "pane", action: "up", payload: ["from": exitedPath, "to": parent.path])
+        await navigate(to: parent, selecting: exitedPath)
     }
 
     package func openEntryIfDirectory(_ entry: FileEntry) async {
+        if entry.isParentNavigation {
+            await goUp()
+            return
+        }
         guard entry.isDirectory else { return }
         await navigate(to: entry.url)
     }
@@ -379,15 +424,23 @@ package final class PaneViewModel: ObservableObject {
         return entries.first(where: { $0.id == id })
     }
 
+    package var selectedEntryForOpen: FileEntry? {
+        guard let id = selectedIDs.first else { return nil }
+        if id == FileEntry.parentNavigationID { return parentNavigationEntry }
+        return entries.first(where: { $0.id == id })
+    }
+
     package func openSelectedIfDirectory() {
-        guard let entry = selectedEntry, entry.isDirectory else { return }
+        guard let entry = selectedEntryForOpen, entry.isDirectory else { return }
         Task { await openEntryIfDirectory(entry) }
     }
 
-    /// Open selected item: navigate into a folder, or launch a file with the default app.
+    /// Open selected item: navigate into a folder (or parent `..`), or launch a file with the default app.
     package func openSelected() {
-        guard let entry = selectedEntry else { return }
-        if entry.isDirectory {
+        guard let entry = selectedEntryForOpen else { return }
+        if entry.isParentNavigation {
+            Task { await goUp() }
+        } else if entry.isDirectory {
             Task { await openEntryIfDirectory(entry) }
         } else {
             #if os(macOS)
@@ -463,6 +516,7 @@ package final class PaneViewModel: ObservableObject {
 
     /// Preview a file with macOS Quick Look (`qlmanage`).
     package func quickLook(_ entry: FileEntry) {
+        guard !entry.isParentNavigation else { return }
         #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
@@ -488,28 +542,75 @@ package final class PaneViewModel: ObservableObject {
     }
 
     package func moveToTrash(_ entry: FileEntry) async {
-        do {
-            try await fileSystem.moveToTrash(entry.url)
-            await DebugEventLogger.shared.log(
-                category: "pane",
-                action: "trash",
-                payload: ["path": entry.url.path]
-            )
-            await load()
-        } catch {
-            errorMessage = "Move to Trash failed: \(error.localizedDescription)"
-            await DebugEventLogger.shared.log(
-                category: "pane",
-                action: "trash-failed",
-                payload: [
-                    "path": entry.url.path,
-                    "error": error.localizedDescription
-                ]
-            )
+        await moveToTrash([entry])
+    }
+
+    package func moveToTrash(_ entries: [FileEntry]) async {
+        let targets = entries.filter { !$0.isParentNavigation }
+        guard !targets.isEmpty else { return }
+        var firstError: Error?
+        for entry in targets {
+            do {
+                try await fileSystem.moveToTrash(entry.url)
+                await DebugEventLogger.shared.log(
+                    category: "pane",
+                    action: "trash",
+                    payload: ["path": entry.url.path]
+                )
+            } catch {
+                if firstError == nil { firstError = error }
+                await DebugEventLogger.shared.log(
+                    category: "pane",
+                    action: "trash-failed",
+                    payload: [
+                        "path": entry.url.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
+        }
+        await load()
+        if let firstError {
+            errorMessage = "Move to Trash failed: \(firstError.localizedDescription)"
+        }
+    }
+
+    package func deletePermanently(_ entry: FileEntry) async {
+        await deletePermanently([entry])
+    }
+
+    package func deletePermanently(_ entries: [FileEntry]) async {
+        let targets = entries.filter { !$0.isParentNavigation }
+        guard !targets.isEmpty else { return }
+        var firstError: Error?
+        for entry in targets {
+            do {
+                try await fileSystem.deletePermanently(entry.url)
+                await DebugEventLogger.shared.log(
+                    category: "pane",
+                    action: "delete-permanently",
+                    payload: ["path": entry.url.path]
+                )
+            } catch {
+                if firstError == nil { firstError = error }
+                await DebugEventLogger.shared.log(
+                    category: "pane",
+                    action: "delete-permanently-failed",
+                    payload: [
+                        "path": entry.url.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
+        }
+        await load()
+        if let firstError {
+            errorMessage = "Delete failed: \(firstError.localizedDescription)"
         }
     }
 
     package func rename(_ entry: FileEntry, to newName: String) async {
+        guard !entry.isParentNavigation else { return }
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != entry.name else { return }
 
@@ -538,6 +639,7 @@ package final class PaneViewModel: ObservableObject {
     }
 
     package func duplicate(_ entry: FileEntry) async {
+        guard !entry.isParentNavigation else { return }
         do {
             let destination = try await fileSystem.duplicate(entry.url)
             await DebugEventLogger.shared.log(
@@ -563,6 +665,7 @@ package final class PaneViewModel: ObservableObject {
     }
 
     package func compress(_ entry: FileEntry) async {
+        guard !entry.isParentNavigation else { return }
         #if os(macOS)
         let zipURL = uniqueSiblingURL(for: entry.url.deletingPathExtension().appendingPathExtension("zip"), suffix: "")
 

@@ -1,5 +1,13 @@
 # Built Features (Current)
 
+## macOS Refresh & UX Polish (0.6.0)
+
+- **New macOS App Icon**: Bundled dual-pane glass squircle (`Sources/DOpusMacOS/Resources/AppIcon.png` and `Resources/AppIcon.icns`) with Core Graphics fallback.
+- **Visual Refresh**: Unified pane cards with active top accent bar, Finder-blue folders, color-coded file-type icons, rounded button bar keycaps, SF Symbol drive/status bar, and refined tabs & favorites sidebar.
+- **Parent Folder Row (`..`)**: Pinned at index 0 of directory and archive views (omitted at `/`), excluded from sorting/filtering/counts/mutations, with smart exit selection.
+- **Full-Row Context Menu & Permanent Delete**: Row-wide `Table` context menu (single & multi-selection) adding `Delete Permanently…` with irreversible confirmation alongside `Move to Trash`.
+- **Wired Settings & Zero Warnings**: File Types rule builder (`FileTypeMatcher` open dispatch), `{v:name}` environment variables editor, iCloud sync of both stores, unused sandbox entitlements removed, zero Swift 6 compiler warnings, and 81 passing tests.
+
 ## Phase 4: Integration (0.5.1)
 
 This release integrates the Phase 4 features that are actually wired into the app
@@ -135,10 +143,9 @@ Two configuration sections wired in the macOS Settings window (`SettingsView.swi
 
 ## App Icon
 
-Custom "Two Panes" icon rendered at runtime via Core Graphics — no `.app` bundle
-or asset catalogue needed. Shown in Dock and ⌘-Tab switcher automatically.
-Design: two white file-list panels on a deep-indigo → vivid-blue squircle
-gradient, with a bidirectional transfer arrow between them.
+Custom dual-pane glass app icon bundled as `Sources/DOpusMacOS/Resources/AppIcon.png`
+(runtime Dock / ⌘-Tab icon via `Bundle.module`) and `Resources/AppIcon.icns` (packaged
+`.app` bundles via `Makefile`), with a Core Graphics fallback renderer in `AppIcon.swift`.
 
 ## Tabs per Pane (⌘T / ⌘W / ⌘1–9)
 
@@ -256,6 +263,8 @@ Selection commands (no default binding — assign in Settings if desired):
 ## File Browsing
 
 - Dual-pane layout with independent path/navigation state.
+- Pinned `..` parent-folder row at the top of every directory listing (and archive view) for keyboard/double-click navigation up, independent of sort order and quick filter; omitted at `/`.
+- Navigating into a folder highlights `..`; going up highlights the folder (or archive) you just exited.
 - Per-pane back, forward, and up navigation.
 - Double-click directory open.
 - Folder picker to set pane path.
@@ -268,7 +277,7 @@ Selection commands (no default binding — assign in Settings if desired):
 - Quick filter by name/kind (text field above the table).
 - Per-pane folder/file/bytes summary and selected-size summary.
 - Double-click folder open respects the macOS system double-click interval.
-- Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.
+- Row-level right-click context menu across the entire row (single and multi-selection) with Open, Quick Look, Open in Finder, Copy, Duplicate, Compress, Rename, Move to Trash, **Delete Permanently…** (with irreversible confirmation alert), and Copy Path.
 - File rows include Quick Look action.
 - Drag rows out of the app as file URLs.
 - Drop files/folders into a pane to copy into that pane path.

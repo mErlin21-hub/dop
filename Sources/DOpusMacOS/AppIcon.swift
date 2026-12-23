@@ -13,7 +13,17 @@ import CoreGraphics
 enum AppIconRenderer {
 
     static func makeNSImage(size: CGFloat = 512) -> NSImage {
-        NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+        if let mainIcon = Bundle.main.image(forResource: "AppIcon") {
+            let copy = mainIcon.copy() as? NSImage ?? mainIcon
+            copy.size = NSSize(width: size, height: size)
+            return copy
+        }
+        if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "png"),
+           let bundled = NSImage(contentsOf: url) {
+            bundled.size = NSSize(width: size, height: size)
+            return bundled
+        }
+        return NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             drawIcon(ctx: ctx, s: rect.width)
             return true

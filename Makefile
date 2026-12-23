@@ -19,6 +19,7 @@ bundle: release
 	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Resources
 	@cp $(BINARY) $(APP_CONTENTS)/MacOS/DOpus
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
+	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
 	@xattr -cr $(APP_BUNDLE)
 	@codesign --force --options runtime --sign - $(APP_BUNDLE)
@@ -60,6 +61,7 @@ universal:
 	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Resources
 	lipo -create $(BINARY_ARM64) $(BINARY_X86) -output $(APP_CONTENTS)/MacOS/DOpus
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
+	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
 	@xattr -cr $(APP_BUNDLE)
 	@codesign --force --options runtime --sign - $(APP_BUNDLE)

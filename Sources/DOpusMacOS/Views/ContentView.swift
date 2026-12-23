@@ -51,7 +51,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 if showFavorites {
                     FavoritesSidebarView(
@@ -63,72 +63,77 @@ struct ContentView: View {
                     Divider()
                 }
 
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 0) {
-                        TabBarView(tabs: leftTabs)
-                        FileListPaneView(
-                            title: "",
-                            viewModel: leftTabs.active,
-                            isActive: activePane == .left,
-                            onActivate: { activePane = .left },
-                            onDropProviders: { providers in handleDrop(providers: providers, to: .left) },
-                            onOpenEntry: { entry in openEntry(entry, in: leftTabs.active) }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    VStack(spacing: 0) {
-                        TabBarView(tabs: rightTabs)
-                        FileListPaneView(
-                            title: "",
-                            viewModel: rightTabs.active,
-                            isActive: activePane == .right,
-                            onActivate: { activePane = .right },
-                            onDropProviders: { providers in handleDrop(providers: providers, to: .right) },
-                            onOpenEntry: { entry in openEntry(entry, in: rightTabs.active) }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                HStack(alignment: .top, spacing: 10) {
+                    paneCard(tabs: leftTabs, side: .left)
+                    paneCard(tabs: rightTabs, side: .right)
                 }
-                .padding(.horizontal, 12)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(NSColor.windowBackgroundColor))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            ButtonBarView(onCommand: handleCommand)
+            Divider()
 
-            CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
-            if drawerExpanded {
-                OperationsDrawer(queue: opsQueue)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            ButtonBarView(onCommand: handleCommand)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(NSColor.windowBackgroundColor))
+
+            if !opsQueue.isEmpty {
+                Divider()
+                CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(NSColor.windowBackgroundColor))
+                if drawerExpanded {
+                    Divider()
+                    OperationsDrawer(queue: opsQueue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(NSColor.windowBackgroundColor))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
 
             if showSystemStatusFooter {
-                HStack(spacing: 0) {
+                Divider()
+                HStack(spacing: 10) {
                     DriveStripView(
                         onNavigate: { url in Task { await activeSelectedPane.navigate(to: url) } },
                         onParent:   { activeSelectedPane.dispatch(.navigateUp) }
                     )
-                    Divider()
-                        .padding(.horizontal, 8)
-                        .frame(height: 12)
-                    Text(systemStats.cpuText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(systemStats.memoryText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 12)
+                    Spacer(minLength: 12)
+                    HStack(spacing: 4) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                        Text(systemStats.cpuText)
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: "memorychip")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                        Text(systemStats.memoryText)
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
 #if DEBUG
                     Text(debugBridgeStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 12)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
 #endif
-                    Spacer()
                 }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(Color(NSColor.windowBackgroundColor))
             }
         }
-        .padding(16)
         .task {
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured
@@ -192,7 +197,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-            ToolbarItem(placement: .automatic) {
+            ToolbarItem(placement: .navigation) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
                 } label: {
@@ -200,7 +205,61 @@ struct ContentView: View {
                 }
                 .help("Toggle Favorites Sidebar (⌘B)")
             }
+            ToolbarItemGroup(placement: .automatic) {
+                Button {
+                    toggleActivePane()
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                }
+                .help("Switch Active Pane (Tab)")
+
+                Button {
+                    promptNewFolderInActivePane()
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+                .help("New Folder")
+
+                Button {
+                    Task { await activeSelectedPane.load() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help("Refresh Active Pane")
+            }
         }
+    }
+
+    @ViewBuilder
+    private func paneCard(tabs: TabbedPane, side: PaneSide) -> some View {
+        let isActive = activePane == side
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(isActive ? Color.accentColor : Color.clear)
+                .frame(height: 2)
+            TabBarView(tabs: tabs, isPaneActive: isActive)
+            Divider()
+            FileListPaneView(
+                title: "",
+                viewModel: tabs.active,
+                isActive: isActive,
+                onActivate: { activePane = side },
+                onDropProviders: { providers in handleDrop(providers: providers, to: side) },
+                onOpenEntry: { entry in openEntry(entry, in: tabs.active) }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color(NSColor.controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(
+                    isActive ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.10),
+                    lineWidth: isActive ? 1.5 : 1
+                )
+        )
+        .shadow(color: Color.black.opacity(isActive ? 0.12 : 0.05), radius: 4, y: 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func startTransfer(mode: TransferMode) {
@@ -312,8 +371,8 @@ struct ContentView: View {
                 return [
                     "leftPath": self.leftTabs.active.currentURL.path,
                     "rightPath": self.rightTabs.active.currentURL.path,
-                    "leftSelected": String(self.leftTabs.active.selectedIDs.count),
-                    "rightSelected": String(self.rightTabs.active.selectedIDs.count),
+                    "leftSelected": String(self.leftTabs.active.selectedRealCount),
+                    "rightSelected": String(self.rightTabs.active.selectedRealCount),
                     "activePane": self.activePane.rawValue,
                     "copyRunning": self.opsQueue.hasRunning ? "true" : "false",
                     "conflictPolicy": self.selectedConflictPolicy.rawValue,
@@ -479,7 +538,7 @@ struct ContentView: View {
                 if event.clickCount == 2 {
                     let pane = activeSelectedPane
                     DispatchQueue.main.async {
-                        if let entry = pane.selectedEntry {
+                        if let entry = pane.selectedEntryForOpen {
                             openEntry(entry, in: pane)
                         }
                     }
@@ -546,9 +605,9 @@ struct ContentView: View {
     private func handlePaneCommand(_ cmd: PaneCommand) {
         switch cmd {
         case .copyToOther:
-            if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .copy) }
+            if !activeSelectedPane.selectedURLs().isEmpty { startTransfer(mode: .copy) }
         case .moveToOther:
-            if !activeSelectedPane.selectedIDs.isEmpty { startTransfer(mode: .move) }
+            if !activeSelectedPane.selectedURLs().isEmpty { startTransfer(mode: .move) }
         case .newFolder:
             promptNewFolderInActivePane()
         case .rename:
@@ -558,13 +617,17 @@ struct ContentView: View {
         case .moveToTrash:
             if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
         case .openSelected:
-            if let entry = activeSelectedPane.selectedEntry { openEntry(entry, in: activeSelectedPane) }
+            if let entry = activeSelectedPane.selectedEntryForOpen { openEntry(entry, in: activeSelectedPane) }
         default:
             activeSelectedPane.dispatch(cmd)
         }
     }
 
     private func openEntry(_ entry: FileEntry, in pane: PaneViewModel) {
+        if entry.isParentNavigation {
+            Task { await pane.goUp() }
+            return
+        }
         if entry.isDirectory {
             Task { await pane.openEntryIfDirectory(entry) }
             return

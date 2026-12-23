@@ -27,10 +27,10 @@ package struct ButtonBarView: View {
     }
 
     package var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 3) {
             ForEach(0..<min(rowCount, store.rows.count), id: \.self) { rowIdx in
                 let mod = Self.rowModifiers[min(rowIdx, Self.rowModifiers.count - 1)]
-                HStack(spacing: 1) {
+                HStack(spacing: 3) {
                     ForEach(0..<ButtonBarStore.numCols, id: \.self) { colIdx in
                         let slot = store.rows[rowIdx][colIdx]
                         let keyLabel = "\(mod)F\(colIdx + 1)"
@@ -101,24 +101,17 @@ private struct FnKeyButtonView: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                // Background with optional color tint
-                Group {
-                    if let tint = color {
-                        tint.opacity(isHovered ? 0.50 : 0.30)
-                    } else if isHovered && hasAction {
-                        Color.accentColor.opacity(0.12)
-                    } else {
-                        Color.secondary.opacity(0.06)
-                    }
-                }
+                // Keycap background with subtle rounded shape and optional tint
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(keycapFill)
 
                 // Key shortcut badge in top-left corner
                 VStack {
                     HStack {
                         Text(keyLabel)
-                            .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.tertiary)
-                            .padding(.leading, 3)
+                            .padding(.leading, 4)
                             .padding(.top, 2)
                         Spacer()
                     }
@@ -134,16 +127,32 @@ private struct FnKeyButtonView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.horizontal, 4)
+                    .padding(.top, 3)
             }
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .frame(height: 28)
         .overlay(
-            Rectangle()
-                .stroke(Color.secondary.opacity(0.18), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 5)
+                .stroke(
+                    isHovered && hasAction
+                        ? (color ?? Color.accentColor).opacity(0.45)
+                        : Color.primary.opacity(0.10),
+                    lineWidth: 0.75
+                )
         )
         .onHover { isHovered = $0 }
+    }
+
+    private var keycapFill: Color {
+        if let tint = color {
+            return tint.opacity(isHovered ? 0.38 : 0.20)
+        }
+        if isHovered && hasAction {
+            return Color.accentColor.opacity(0.14)
+        }
+        return Color.primary.opacity(hasAction ? 0.05 : 0.025)
     }
 }
 

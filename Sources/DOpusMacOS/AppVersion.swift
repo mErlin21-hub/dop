@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.5.1"
+    static let version   = "0.6.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,22 +17,19 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Phase 4 Integration:
-        • Git status column: Live per-file Git status (modified, staged, untracked, conflicted, renamed) shown in each pane
-        • Accessibility: VoiceOver labels and hints on file rows and panes
-        • Quick Look: Unified preview path via qlmanage for selected files
-        • Shortcuts & Siri: Functional App Intents — Copy, Move, Delete, Navigate, Search (Spotlight), Create Archive (zip)
-        • Cleanup: Removed unused experimental code (Metal renderer, Quick Look panel controller, iCloud sync stub, accessibility helper)
+        What's new in \(version) — macOS Refresh & UX Polish:
+        • New macOS app icon: Bundled dual-pane glass squircle icon (AppIcon.png / AppIcon.icns)
+        • Visual refresh: Unified pane cards with active top accent bar, Finder-blue folders, color-coded file-type icons, rounded button bar keycaps, SF Symbol drive/status bar, and refined tabs & favorites sidebar
+        • Parent folder row ('..'): Pinned top row in directory and archive listings for keyboard/double-click navigation up
+        • Context menu & Delete Permanently: Full-row menu with single and multi-selection support, Move to Trash, and irreversible Delete Permanently confirmation
+        • File Types & Scripting settings: Wired custom rule builder (FileTypeMatcher open dispatch), {v:name} environment variables, and iCloud sync
+        • Quality: Eliminated all Swift 6 compiler warnings; expanded automated test suite to 81 passing tests
 
-        Previous (0.5.0):
-        • Phase 4 feature scaffolding
+        Previous (0.5.1):
+        • Phase 4 integration: Git status column, VoiceOver labels, unified Quick Look, functional App Intents, and dead-code cleanup
 
         Previous (0.4.0):
-        • File Type Matcher system: Custom rules for file type detection
-        • Extended archive support: .tar, .tar.gz, .tar.bz2, .tar.xz, .7z
-        • Full Spotlight integration: System-wide metadata search
-        • ScriptingBridgeActor: AppleScript, JXA, shell commands
-        • AppIntents: Commands available in Shortcuts and Siri
+        • File Type Matcher system, extended archives (.tar, .tar.gz, .tar.bz2, .tar.xz, .7z), Spotlight search, ScriptingBridgeActor, and AppIntents
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).
