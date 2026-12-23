@@ -4,10 +4,10 @@ Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
 
 ## Quick Start
 
-- Build: `swift build`
-- Test: `swift test`
-- Run app: `swift run DOpus`
-- Stable detached run (no debug overhead): `./scripts/run-app.sh`
+- Build: `make debug` (or `swift build --scratch-path ~/Library/Caches/DOpus/build`)
+- Test: `make test` (or `swift test --scratch-path ~/Library/Caches/DOpus/build`)
+- Build note: builds stage under `~/Library/Caches/DOpus/build` to avoid iCloud Drive metadata breaking codesign.
+- Run app: `./scripts/run-app.sh` (or `make run`)
 - Optional debug run (bridge/logging enabled): `./scripts/run-app.sh --debug`
 - Debug bridge smoke check (requires debug run): `./scripts/smoke-debug-bridge.sh`
 
@@ -42,21 +42,3 @@ Template:
 
 - Commit message template: `.gitmessage`
 - Feature docs checklist: `docs/templates/feature-doc-checklist.md`
-
-<!-- v0.1 -->
-
-<!-- v0.1.1 -->
-
-<!-- v0.1.2 -->
-
-<!-- v0.1.3 -->
-
-<!-- v0.1.4 -->
-
-<!-- v0.1.5 -->
-
-<!-- v0.1.5a -->
-
-<!-- v0.1.6 -->
-
-<!-- v0.1.7 -->

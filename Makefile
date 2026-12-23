@@ -1,7 +1,8 @@
 ARCH          := $(shell uname -m)
-BINARY        = $(shell swift build -c release --show-bin-path)/DOpus
-BINARY_ARM64  = $(shell swift build -c release --arch arm64 --show-bin-path)/DOpus
-BINARY_X86    = $(shell swift build -c release --arch x86_64 --show-bin-path)/DOpus
+BUILD_DIR     ?= $(HOME)/Library/Caches/DOpus/build
+BINARY        = $(shell swift build --scratch-path $(BUILD_DIR) -c release --show-bin-path)/DOpus
+BINARY_ARM64  = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch arm64 --show-bin-path)/DOpus
+BINARY_X86    = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64 --show-bin-path)/DOpus
 DIST_DIR      ?= $(HOME)/Library/Caches/DOpus/Distribution
 APP_BUNDLE    = $(DIST_DIR)/DOpus.app
 APP_CONTENTS  = $(APP_BUNDLE)/Contents
@@ -10,7 +11,7 @@ SIGN_IDENTITY ?=
 NOTARY_PROFILE ?= DOpus-notary
 NOTARY_ARCHIVE = $(DIST_DIR)/DOpus-notarization.zip
 
-.PHONY: bundle release debug run clean clean-distribution install universal sign notarize verify-signature verify-gatekeeper
+.PHONY: bundle release debug test run clean clean-distribution install universal sign notarize verify-signature verify-gatekeeper
 
 bundle: release
 	@echo "Building app bundle..."
@@ -53,8 +54,8 @@ install: bundle
 # Universal binary — works on both Apple Silicon and Intel Macs.
 universal:
 	@echo "Building universal binary (arm64 + x86_64)..."
-	swift build -c release --arch arm64
-	swift build -c release --arch x86_64
+	swift build --scratch-path $(BUILD_DIR) -c release --arch arm64
+	swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64
 	@test ! -e "$(APP_BUNDLE)" || (echo "$(APP_BUNDLE) already exists; run 'make clean-distribution' first" && exit 1)
 	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Resources
 	lipo -create $(BINARY_ARM64) $(BINARY_X86) -output $(APP_CONTENTS)/MacOS/DOpus
@@ -66,13 +67,19 @@ universal:
 	@echo "  Local ad-hoc build only; run 'make sign SIGN_IDENTITY=\"Developer ID Application: ...\"' for distribution."
 
 release:
-	swift build -c release
+	swift build --scratch-path $(BUILD_DIR) -c release
+
+debug:
+	swift build --scratch-path $(BUILD_DIR)
+
+test:
+	swift test --scratch-path $(BUILD_DIR)
 
 run:
 	./scripts/run-app.sh
 
 clean:
-	rm -rf .build $(APP_BUNDLE)
+	rm -rf .build $(BUILD_DIR) $(APP_BUNDLE)
 
 clean-distribution:
 	rm -rf $(DIST_DIR)

@@ -25,7 +25,7 @@ struct ContentView: View {
     @StateObject private var opsQueue = OperationsQueue()
     @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
-    @ObservedObject private var shellVars = ShellVariablesStore.shared
+    @ObservedObject private var shellVars = CoreShellVariablesStore.shared
 #if DEBUG
     @State private var debugBridgeStatus = DebugRuntime.enabled ? "Debug Bridge: starting" : "Debug Bridge: disabled"
 #endif

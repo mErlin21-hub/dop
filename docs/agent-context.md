@@ -4,29 +4,62 @@ This page is optimized for coding agents to reduce search time.
 
 ## Primary Entry Points
 
-- App entry: Sources/DOpus/DOpus.swift
-- Shell/orchestration: Sources/DOpus/Views/ContentView.swift
-- Pane UI: Sources/DOpus/Views/FileListPaneView.swift
+- macOS app entry: `Sources/DOpusMacOS/DOpus.swift`
+- macOS shell/orchestration: `Sources/DOpusMacOS/Views/ContentView.swift`
+- macOS pane UI: `Sources/DOpusMacOS/Views/FileListPaneView.swift`
+- macOS button bar: `Sources/DOpusMacOS/Views/ButtonBarView.swift`
+- macOS settings: `Sources/DOpusMacOS/Views/SettingsView.swift`
+- iPadOS app entry: `Sources/DOpusPad/DOpusPad.swift`
+- iPadOS shell: `Sources/DOpusPad/Views/PadRootView.swift`
 
-## Transfer Logic
+## Domain Actors (`Sources/DOpusCore/Domain/Actors/`)
 
-- Actor implementation: Sources/DOpus/Domain/Actors/FileSystemActor.swift
-- Progress model: Sources/DOpus/Domain/Models/CopyProgress.swift
-- Transfer mode/policy: Sources/DOpus/Domain/Models/TransferModels.swift
+- Filesystem & transfers: `FileSystemActor.swift`
+- Command execution: `CommandEngineActor.swift`
+- Archives: `ArchiveActor.swift`
+- Git status: `GitStatusActor.swift`
+- Scripting (AppleScript/JXA/shell): `ScriptingBridgeActor.swift`
+- Search & Spotlight: `SearchActor.swift`
+- Filesystem watcher: `WatcherActor.swift`
 
-## Pane State
+## Models & Commands (`Sources/DOpusCore/`)
 
-- Pane view model: Sources/DOpus/ViewModels/PaneViewModel.swift
+- Progress model: `Domain/Models/CopyProgress.swift`
+- Transfer mode/policy: `Domain/Models/TransferModels.swift`
+- File entry & operations: `Domain/Models/FileEntry.swift`, `Domain/Models/FileOperation.swift`
+- Button slots: `Domain/Models/ButtonSlot.swift`
+- Commands & expansion: `Commands/PaneCommand.swift`, `Commands/KeyBinding.swift`, `Commands/ParameterExpander.swift`
+- File type rules: `Domain/FileTypes/FileTypeRule.swift`, `Domain/FileTypes/FileTypeMatcher.swift`
 
-## Debug and Test
+## Pane State & Shared Stores (`Sources/DOpusCore/ViewModels/`)
 
-- Debug server: Sources/DOpus/Debug/DebugBridgeServer.swift
-- Event log: Sources/DOpus/Debug/DebugEventLogger.swift
-- Tests: Tests/DOpusTests/DOpusTests.swift
+- Pane view model: `PaneViewModel.swift`
+- Tabs per pane: `TabbedPane.swift`
+- Operations queue: `OperationsQueue.swift`
+- Favorites: `FavoritesStore.swift`
+- Shell variables: `CoreShellVariablesStore.swift`
+- File type rules: `CoreFileTypeRulesStore.swift`
+
+## Debug and Tests
+
+- Logger & runtime gate: `Sources/DOpusCore/Debug/AppLogger.swift`, `Sources/DOpusCore/Debug/DebugRuntime.swift`
+- Debug server & event log: `Sources/DOpusCore/Debug/DebugBridgeServer.swift`, `Sources/DOpusCore/Debug/DebugEventLogger.swift`
+- Test suites (`Tests/DOpusTests/`):
+  - `DOpusTests.swift`
+  - `ArchiveActorTests.swift`
+  - `ButtonBarDefaultsTests.swift`
+  - `CommandEngineActorTests.swift`
+  - `CoreFileTypeRulesStoreTests.swift`
+  - `CoreShellVariablesStoreTests.swift`
+  - `DebugRuntimeTests.swift`
+  - `GitStatusActorTests.swift`
+  - `ParameterExpanderTests.swift`
+  - `SearchActorTests.swift`
 
 ## Expected Invariants
 
 - Transfer direction uses Active pane as source and opposite pane as destination.
 - Same-path transfer is rejected.
 - Ask policy must be resolved before transfer starts.
-- Source changes should come with Tests and docs updates.
+- Build and test outside iCloud Drive (`--scratch-path ~/Library/Caches/DOpus/build` or via `Makefile` / `./scripts/run-app.sh`).
+- Source changes should come with tests and docs updates.

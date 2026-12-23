@@ -72,7 +72,7 @@ app, and validates the ticket.
 DOpus is a powerful dual-pane file manager for macOS, inspired by the legendary DOpus 4 from the Amiga era.
 
 Features:
-• Dual-pane navigation with synchronized scrolling
+• Dual-pane navigation with tabs and favorites
 • Programmable button bar with command chaining
 • Full Spotlight integration for system-wide search
 • Git status indicators for developers
@@ -83,7 +83,7 @@ Features:
 • Accessibility: Full VoiceOver support
 • Internationalization: English, French, German, Spanish
 
-Built with Swift 6, SwiftUI, and Metal for maximum performance.
+Built with Swift 6 and SwiftUI for native macOS performance.
 ```
 
 ### Keywords

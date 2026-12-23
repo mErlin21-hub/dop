@@ -44,4 +44,6 @@ jobs:
           chmod +x scripts/run-app.sh scripts/smoke-debug-bridge.sh
           ./scripts/run-app.sh --debug
           ./scripts/smoke-debug-bridge.sh
-          pkill -f '.build/arm64-apple-macosx/debug/DOpus' || true
+          scratch_path="${DOPUS_BUILD_DIR:-$HOME/Library/Caches/DOpus/build}"
+          binary_path="$(swift build --scratch-path "$scratch_path" --show-bin-path)/DOpus"
+          pkill -f "$binary_path" || true

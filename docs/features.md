@@ -281,76 +281,6 @@ Selection commands (no default binding — assign in Settings if desired):
 - Transfer operations execute from Active pane to the other pane.
 - Space key on active pane opens Quick Look for the selected item.
 
-- Typing any absolute path in the address bar shows a floating dropdown of
-  matching filesystem entries (case-insensitive, hidden files included).
-- Directories get a trailing `/` — selecting one refreshes the list for that
-  level so you can keep drilling down without pressing Enter.
-- Selecting a file entry navigates to it immediately.
-- **Keyboard**: ↓/↑ navigate the list; Enter confirms the highlighted item; Esc
-  dismisses the dropdown.
-
-## In-App Help (⌘⇧/)
-
-- Help window opened via Help menu or ⌘⇧/.
-- Sidebar with five sections: Getting Started, Keyboard Shortcuts, Navigation,
-  File Operations, Transfers & Conflicts.
-- **Keyboard Shortcuts section is fully dynamic** — reads from KeyBindingsStore
-  live, so custom bindings appear immediately without restarting or reopening.
-- Navigation, File Operations, and Transfers sections also inline the user's
-  current binding for each relevant command.
-
-## Keyboard Shortcuts (Customisable)
-
-All shortcuts are customisable in Settings → Shortcuts. Click **Record** next to
-any command, press the desired key combination, and it persists to UserDefaults.
-**Reset** restores a single command; **Reset All** restores all defaults.
-
-Default bindings (all now fire correctly, including bare F-keys and arrow keys):
-
-| Key | Action |
-|-----|--------|
-| F2 | Rename selected item |
-| F5 | Copy to other pane |
-| F6 | Move to other pane |
-| F7 | New Folder |
-| ⌫  | Move to Trash |
-| ↩  | Open selected (file → default app; folder → navigate) |
-| Space | Quick Look |
-| ⌘↑ | Navigate Up |
-| ⌘\[ | Go Back |
-| ⌘\] | Go Forward |
-| Tab | Toggle active pane (hardcoded, not reassignable) |
-
-Selection commands (no default binding — assign in Settings if desired):
-- Select All, Invert Selection, Select by Extension
-
-## File Browsing
-
-- Dual-pane layout with independent path/navigation state.
-- Per-pane back, forward, and up navigation.
-- Double-click directory open.
-- Folder picker to set pane path.
-
-## File List UX
-
-- Table columns: Name, Kind, Size, Modified.
-- Quick filter by name/kind.
-- Sort controls and direction toggle.
-- Per-pane folder/file/bytes summary and selected-size summary.
-- Double-click folder open respects the macOS system double-click interval.
-- Row-level right-click context menu with Open, Open in Finder, Rename, Move to Trash, and Copy Path.
-- File rows include Quick Look action.
-- Drag rows out of the app as file URLs.
-- Drop files/folders into a pane to copy into that pane path.
-- Context menu now includes Finder-like actions: Copy item reference, Duplicate, and Compress.
-
-## Active Pane Model
-
-- One pane is marked Active with visual emphasis.
-- Tab toggles active pane.
-- Transfer operations execute from Active pane to the other pane.
-- Space key on active pane opens Quick Look for the selected item.
-
 ## Transfer Engine
 
 - Copy and Move operations.
@@ -440,7 +370,6 @@ All subsystems emit to the macOS system log under subsystem `com.rvandlik.dopus`
 Watch live in Terminal:
 
 ```
-log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info
 log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info
 ```
 
@@ -545,17 +474,16 @@ Triggering the button navigates the active pane directly to the configured path.
 - Uses system `ditto` tool for efficient extraction.
 - Supports nested archive exploration (archives within archives).
 
-### Planned Archive Formats
-- `.zip` — fully supported (via `ditto`/`unzip`)
-- `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz` — deferred to Phase 3c (libarchive wrapper)
-- `.7z` — deferred to Phase 3c (libarchive wrapper)
+### Supported Archive Formats (macOS)
+- `.zip` — supported cross-platform (via `ZIPFoundation` on iPadOS and system tools on macOS)
+- `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.7z` — supported on macOS via `ArchiveActor` using `/usr/bin/tar` and `/usr/bin/7z` (see Phase 3 above)
 
 ## Shell Command Execution (Phase 2)
 
 ### Command Engine
 - Execute shell commands with parameter expansion via **CommandEngineActor**.
 - Token expansion: `{f}` (filename) · `{F}` (all filenames) · `{p}` (path) · `{P}` (all paths) · `{s}` (source dir) · `{d}` (dest dir) · `{n}` (basename) · `{e}` (extension) · `{b}` (basename without ext) · `{~}` (home dir) · `{v:varname}` (shell variable).
-- Shell variables persisted globally via **ShellVariablesStore** (UserDefaults + iCloud sync).
+- Shell variables persisted globally via **CoreShellVariablesStore** (UserDefaults + iCloud sync).
 - Command output captured to operations queue for progress tracking.
 - Optional "Run in Terminal" mode: opens Terminal.app with the command.
 

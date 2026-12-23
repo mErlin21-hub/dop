@@ -2,7 +2,7 @@ import DOpusCore
 import SwiftUI
 
 /// Modal sheet for editing one button bar slot.
-/// Presented by `BottomButtonBar` when the user right-clicks a slot and chooses "Edit…".
+/// Presented by `ButtonBarView` when the user right-clicks a slot and chooses "Edit…".
 struct ButtonSlotEditSheet: View {
 
     let row: Int     // 0-based
