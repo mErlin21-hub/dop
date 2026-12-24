@@ -24,6 +24,8 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
     package let isDirectory: Bool
     package let size: Int64
     package let modificationDate: Date?
+    package let creationDate: Date?
+    package let posixPermissions: Int?
     package let contentType: UTType
     package let isParentNavigation: Bool
     package var gitStatus: GitStatus? = nil
@@ -38,6 +40,11 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         return ext.isEmpty ? "File" : ext.uppercased() + " File"
     }
 
+    package var extensionText: String {
+        guard !isDirectory, !isParentNavigation else { return "" }
+        return url.pathExtension.lowercased()
+    }
+
     package var sizeText: String {
         guard !isDirectory else { return "--" }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
@@ -48,8 +55,24 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         return Self.dateFormatter.string(from: modificationDate)
     }
 
+    package var createdText: String {
+        guard let creationDate else { return "--" }
+        return Self.dateFormatter.string(from: creationDate)
+    }
+
+    package var permissionsText: String {
+        guard !isParentNavigation, let mode = posixPermissions else { return "--" }
+        let chars: [(Int, Character)] = [
+            (0o400, "r"), (0o200, "w"), (0o100, "x"),
+            (0o040, "r"), (0o020, "w"), (0o010, "x"),
+            (0o004, "r"), (0o002, "w"), (0o001, "x")
+        ]
+        return String(chars.map { (mode & $0.0) != 0 ? $0.1 : "-" })
+    }
+
     /// Non-optional date for use in sort comparators (nil → .distantPast).
     package var sortableModificationDate: Date { modificationDate ?? .distantPast }
+    package var sortableCreationDate: Date { creationDate ?? .distantPast }
 
     package init(
         url: URL,
@@ -57,12 +80,16 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         size: Int64,
         modificationDate: Date?,
         contentType: UTType = .data,
-        isParentNavigation: Bool = false
+        isParentNavigation: Bool = false,
+        creationDate: Date? = nil,
+        posixPermissions: Int? = nil
     ) {
         self.url = url
         self.isDirectory = isDirectory
         self.size = size
         self.modificationDate = modificationDate
+        self.creationDate = creationDate
+        self.posixPermissions = posixPermissions
         self.contentType = contentType
         self.isParentNavigation = isParentNavigation
     }

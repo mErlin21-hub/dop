@@ -17,6 +17,7 @@ struct FileListPaneView: View {
 
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+    @ObservedObject private var columnsStore = TableColumnsStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -244,7 +245,12 @@ struct FileListPaneView: View {
 
             Divider()
 
-            Table(viewModel.displayedEntries, selection: $viewModel.selectedIDs, sortOrder: $viewModel.sortDescriptors) {
+            Table(
+                viewModel.displayedEntries,
+                selection: $viewModel.selectedIDs,
+                sortOrder: $viewModel.sortDescriptors,
+                columnCustomization: $columnsStore.customization
+            ) {
                 TableColumn("") { entry in
                     if entry.isParentNavigation {
                         Color.clear
@@ -259,6 +265,7 @@ struct FileListPaneView: View {
                     }
                 }
                 .width(min: 20, ideal: 22, max: 26)
+                .customizationID(TableColumnsStore.ColumnID.drag.rawValue)
 
                 TableColumn("Name", value: \.name) { entry in
                     Group {
@@ -295,6 +302,8 @@ struct FileListPaneView: View {
                     }
                 }
                 .width(min: 180, ideal: 320)
+                .customizationID(TableColumnsStore.ColumnID.name.rawValue)
+                .disabledCustomizationBehavior(.visibility)
 
                 TableColumn("Kind", value: \.kindText) { entry in
                     Text(entry.kindText)
@@ -302,6 +311,7 @@ struct FileListPaneView: View {
                         .lineLimit(1)
                 }
                 .width(min: 96, ideal: 130)
+                .customizationID(TableColumnsStore.ColumnID.kind.rawValue)
 
                 TableColumn("Size", value: \.size) { entry in
                     Text(entry.sizeText)
@@ -310,6 +320,7 @@ struct FileListPaneView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 84, ideal: 110)
+                .customizationID(TableColumnsStore.ColumnID.size.rawValue)
 
                 TableColumn("Modified", value: \.sortableModificationDate) { entry in
                     Text(entry.modifiedText)
@@ -318,12 +329,43 @@ struct FileListPaneView: View {
                         .lineLimit(1)
                 }
                 .width(min: 128, ideal: 160)
+                .customizationID(TableColumnsStore.ColumnID.modified.rawValue)
 
                 TableColumn("Git") { entry in
                     GitStatusBadge(entry: entry)
                         .accessibilityLabel(entry.gitStatusText.isEmpty ? "No Git changes" : "Git: \(entry.gitStatusText)")
                 }
                 .width(min: 68, ideal: 100, max: 130)
+                .customizationID(TableColumnsStore.ColumnID.git.rawValue)
+
+                TableColumn("Created", value: \.sortableCreationDate) { entry in
+                    Text(entry.createdText)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .width(min: 128, ideal: 160)
+                .customizationID(TableColumnsStore.ColumnID.created.rawValue)
+                .defaultVisibility(.hidden)
+
+                TableColumn("Extension", value: \.extensionText) { entry in
+                    Text(entry.extensionText.isEmpty ? "--" : entry.extensionText)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .width(min: 64, ideal: 84)
+                .customizationID(TableColumnsStore.ColumnID.ext.rawValue)
+                .defaultVisibility(.hidden)
+
+                TableColumn("Permissions", value: \.permissionsText) { entry in
+                    Text(entry.permissionsText)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .width(min: 88, ideal: 104)
+                .customizationID(TableColumnsStore.ColumnID.permissions.rawValue)
+                .defaultVisibility(.hidden)
             }
             .contextMenu(forSelectionType: String.self) { selectedIDs in
                 rowContextMenu(for: selectedIDs)

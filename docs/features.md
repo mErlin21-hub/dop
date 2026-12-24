@@ -1,5 +1,11 @@
 # Built Features (Current)
 
+## Editable Columns & Locale Fix (0.6.1)
+
+- **English Localization Fallback Fix**: Added `CFBundleDevelopmentRegion = en`, `CFBundleLocalizations`, and `Contents/Resources/en.lproj` creation in `Makefile` so macOS never falls back to German (`de.lproj`) on `en-*` / other locales.
+- **Persistent Editable Table Columns**: Added `TableColumnsStore` supporting native right-click column header show/hide, header drag-to-reorder, divider resizing, and **Settings → Appearance** toggles + reset.
+- **Optional Columns**: Added hidden-by-default **Created**, **Extension**, and **Permissions** (`rwxr-xr-x`) columns backed by `FileEntry` / `FileSystemActor` with sort persistence.
+
 ## macOS Refresh & UX Polish (0.6.0)
 
 - **New macOS App Icon**: Bundled dual-pane glass squircle (`Sources/DOpusMacOS/Resources/AppIcon.png` and `Resources/AppIcon.icns`) with Core Graphics fallback.
@@ -271,7 +277,8 @@ Selection commands (no default binding — assign in Settings if desired):
 
 ## File List UX
 
-- Table columns: Name, Kind, Size (right-aligned), Modified.
+- Table columns: Name (always visible), Kind, Size (right-aligned), Modified, Git, plus optional hidden-by-default **Created**, **Extension**, and **Permissions** columns (and the Drag Handle column).
+- **Customize columns**: Right-click any column header to show/hide columns, drag headers to reorder, drag dividers to resize, or manage/reset them in **Settings → Appearance** (`TableColumnsStore`, persisted across launches).
 - **Click any column header to sort** — toggles ascending/descending; the active column shows a sort arrow. Sort state persists per-tab through navigation.
 - **Resize columns** by dragging the divider between column headers.
 - Quick filter by name/kind (text field above the table).

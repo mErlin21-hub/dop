@@ -75,6 +75,9 @@ package final class PaneViewModel: ObservableObject {
         case \FileEntry.kindText:                   keyStr = "kind"
         case \FileEntry.size:                       keyStr = "size"
         case \FileEntry.sortableModificationDate:   keyStr = "modified"
+        case \FileEntry.sortableCreationDate:       keyStr = "created"
+        case \FileEntry.extensionText:              keyStr = "extension"
+        case \FileEntry.permissionsText:            keyStr = "permissions"
         default:                                    keyStr = "name"
         }
         UserDefaults.standard.set(keyStr, forKey: "pane.\(paneLabel).sortKey")
@@ -87,10 +90,13 @@ package final class PaneViewModel: ObservableObject {
         let order: SortOrder = UserDefaults.standard.string(forKey: "pane.\(paneLabel).sortOrder") == "reverse"
             ? .reverse : .forward
         switch key {
-        case "kind":     return KeyPathComparator(\.kindText, order: order)
-        case "size":     return KeyPathComparator(\.size, order: order)
-        case "modified": return KeyPathComparator(\.sortableModificationDate, order: order)
-        default:         return KeyPathComparator(\.name, order: order)
+        case "kind":        return KeyPathComparator(\.kindText, order: order)
+        case "size":        return KeyPathComparator(\.size, order: order)
+        case "modified":    return KeyPathComparator(\.sortableModificationDate, order: order)
+        case "created":     return KeyPathComparator(\.sortableCreationDate, order: order)
+        case "extension":   return KeyPathComparator(\.extensionText, order: order)
+        case "permissions": return KeyPathComparator(\.permissionsText, order: order)
+        default:            return KeyPathComparator(\.name, order: order)
         }
     }
 

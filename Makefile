@@ -21,6 +21,7 @@ bundle: release
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
 	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
+	@mkdir -p $(APP_CONTENTS)/Resources/en.lproj
 	@xattr -cr $(APP_BUNDLE)
 	@codesign --force --options runtime --sign - $(APP_BUNDLE)
 	@echo "App bundle created at $(APP_BUNDLE)"
@@ -63,6 +64,7 @@ universal:
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
 	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
+	@mkdir -p $(APP_CONTENTS)/Resources/en.lproj
 	@xattr -cr $(APP_BUNDLE)
 	@codesign --force --options runtime --sign - $(APP_BUNDLE)
 	@echo "Universal app bundle created at $(APP_BUNDLE)"

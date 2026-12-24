@@ -34,7 +34,12 @@ package actor FileSystemActor {
     private let fileManager = FileManager.default
 
     package func listDirectory(_ url: URL) async throws -> [FileEntry] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey,
+            .fileSizeKey,
+            .contentModificationDateKey,
+            .creationDateKey
+        ]
         let urls = try fileManager.contentsOfDirectory(
             at: url,
             includingPropertiesForKeys: Array(keys),
@@ -46,12 +51,16 @@ package actor FileSystemActor {
 
         for fileURL in urls {
             let values = try fileURL.resourceValues(forKeys: keys)
+            var st = stat()
+            let perms: Int? = lstat(fileURL.path, &st) == 0 ? Int(st.st_mode & 0o777) : nil
             entries.append(
                 FileEntry(
                     url: fileURL,
                     isDirectory: values.isDirectory ?? false,
                     size: Int64(values.fileSize ?? 0),
-                    modificationDate: values.contentModificationDate
+                    modificationDate: values.contentModificationDate,
+                    creationDate: values.creationDate,
+                    posixPermissions: perms
                 )
             )
         }

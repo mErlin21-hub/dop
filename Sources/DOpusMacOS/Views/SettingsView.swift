@@ -49,6 +49,7 @@ struct SettingsView: View {
     @State private var selection: SettingsSection? = .general
     @ObservedObject private var fileTypeRules = CoreFileTypeRulesStore.shared
     @ObservedObject private var shellVars = CoreShellVariablesStore.shared
+    @ObservedObject private var columnsStore = TableColumnsStore.shared
 
     @State private var newRuleName = ""
     @State private var newRuleMatchType: RuleMatchType = .ext
@@ -156,17 +157,37 @@ struct SettingsView: View {
                 .font(.title2.weight(.semibold))
 
             Form {
-                Stepper(
-                    "Button bar rows: \(buttonBarRows)",
-                    value: $buttonBarRows,
-                    in: 1...4
-                )
+                Section(header: Text("Button Bar")) {
+                    Stepper(
+                        "Button bar rows: \(buttonBarRows)",
+                        value: $buttonBarRows,
+                        in: 1...4
+                    )
+                }
+
+                Section(header: Text("File List Columns")) {
+                    ForEach(TableColumnsStore.ColumnID.toggleable) { column in
+                        Toggle(
+                            column.title,
+                            isOn: Binding(
+                                get: { columnsStore.isVisible(column) },
+                                set: { columnsStore.setVisible($0, for: column) }
+                            )
+                        )
+                    }
+
+                    HStack {
+                        Text("Tip: Right-click any column header to show/hide columns, or drag headers to reorder them.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Reset Columns to Default") {
+                            columnsStore.resetToDefaults()
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
-
-            Text("Appearance options (themes, density, typography scale) will be added here.")
-                .foregroundStyle(.secondary)
-                .font(.caption)
         }
     }
 

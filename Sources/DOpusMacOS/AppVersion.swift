@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.6.0"
+    static let version   = "0.6.1"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,19 +17,16 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — macOS Refresh & UX Polish:
-        • New macOS app icon: Bundled dual-pane glass squircle icon (AppIcon.png / AppIcon.icns)
-        • Visual refresh: Unified pane cards with active top accent bar, Finder-blue folders, color-coded file-type icons, rounded button bar keycaps, SF Symbol drive/status bar, and refined tabs & favorites sidebar
-        • Parent folder row ('..'): Pinned top row in directory and archive listings for keyboard/double-click navigation up
-        • Context menu & Delete Permanently: Full-row menu with single and multi-selection support, Move to Trash, and irreversible Delete Permanently confirmation
-        • File Types & Scripting settings: Wired custom rule builder (FileTypeMatcher open dispatch), {v:name} environment variables, and iCloud sync
-        • Quality: Eliminated all Swift 6 compiler warnings; expanded automated test suite to 81 passing tests
+        What's new in \(version) — Editable Columns & Locale Fix:
+        • Localization fix: Fixed macOS app menu falling back to German by adding CFBundleDevelopmentRegion=en, CFBundleLocalizations, and en.lproj
+        • Editable file-list columns: Right-click any column header to show/hide columns, drag headers to reorder, or manage/reset them in Settings → Appearance
+        • New optional columns: Created, Extension, and Permissions (rwxr-xr-x) with persistent sort state
+
+        Previous (0.6.0):
+        • New bundled app icon, macOS visual refresh, pinned '..' parent row, full-row context menu with Delete Permanently, wired File Types & Scripting settings, and zero compiler warnings
 
         Previous (0.5.1):
         • Phase 4 integration: Git status column, VoiceOver labels, unified Quick Look, functional App Intents, and dead-code cleanup
-
-        Previous (0.4.0):
-        • File Type Matcher system, extended archives (.tar, .tar.gz, .tar.bz2, .tar.xz, .7z), Spotlight search, ScriptingBridgeActor, and AppIntents
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).
