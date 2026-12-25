@@ -19,6 +19,9 @@ package struct SyncedSettings: Codable {
     package var showCommandBar: Bool = false
     package var defaultConflictPolicy: String = ConflictPolicy.ask.rawValue
     package var confirmMoveToTrash: Bool = true
+    package var verifyCopyChecksum: Bool = false
+    package var sequentialTransfers: Bool = false
+    package var transferSpeedLimitMBps: Int = 0
     package var enableDebugOnLaunch: Bool = false
     package var buttonBarRows: Int = 4
     package var favorites: [Favorite] = []
@@ -44,6 +47,9 @@ extension SyncedSettings {
         showCommandBar               = try container.decodeIfPresent(Bool.self, forKey: .showCommandBar) ?? false
         defaultConflictPolicy        = try container.decodeIfPresent(String.self, forKey: .defaultConflictPolicy) ?? ConflictPolicy.ask.rawValue
         confirmMoveToTrash           = try container.decodeIfPresent(Bool.self, forKey: .confirmMoveToTrash) ?? true
+        verifyCopyChecksum           = try container.decodeIfPresent(Bool.self, forKey: .verifyCopyChecksum) ?? false
+        sequentialTransfers          = try container.decodeIfPresent(Bool.self, forKey: .sequentialTransfers) ?? false
+        transferSpeedLimitMBps       = try container.decodeIfPresent(Int.self, forKey: .transferSpeedLimitMBps) ?? 0
         enableDebugOnLaunch          = try container.decodeIfPresent(Bool.self, forKey: .enableDebugOnLaunch) ?? false
         buttonBarRows                = try container.decodeIfPresent(Int.self, forKey: .buttonBarRows) ?? 4
         favorites                    = try container.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
@@ -76,6 +82,9 @@ package extension SyncedSettings {
             showCommandBar:               ud.object(forKey: "settings.showCommandBar")         as? Bool   ?? false,
             defaultConflictPolicy:        ud.string(forKey:  "settings.defaultConflictPolicy")            ?? ConflictPolicy.ask.rawValue,
             confirmMoveToTrash:           ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
+            verifyCopyChecksum:           ud.object(forKey: "settings.verifyCopyChecksum")     as? Bool   ?? false,
+            sequentialTransfers:          ud.object(forKey: "settings.sequentialTransfers")    as? Bool   ?? false,
+            transferSpeedLimitMBps:       ud.object(forKey: "settings.transferSpeedLimitMBps") as? Int    ?? 0,
             enableDebugOnLaunch:          ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
             buttonBarRows:                ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
             favorites:                    favs,
@@ -101,6 +110,9 @@ package extension SyncedSettings {
         ud.set(showCommandBar,         forKey: "settings.showCommandBar")
         ud.set(defaultConflictPolicy,  forKey: "settings.defaultConflictPolicy")
         ud.set(confirmMoveToTrash,     forKey: "settings.confirmMoveToTrash")
+        ud.set(verifyCopyChecksum,     forKey: "settings.verifyCopyChecksum")
+        ud.set(sequentialTransfers,    forKey: "settings.sequentialTransfers")
+        ud.set(transferSpeedLimitMBps, forKey: "settings.transferSpeedLimitMBps")
         ud.set(enableDebugOnLaunch,    forKey: "settings.enableDebugOnLaunch")
         ud.set(buttonBarRows,          forKey: "settings.buttonBarRows")
         if let data = try? JSONEncoder().encode(favorites) {

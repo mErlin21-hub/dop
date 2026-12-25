@@ -86,6 +86,9 @@ struct SettingsView: View {
     @AppStorage("settings.fileIconStyle") private var fileIconStyle = FileIconStyle.sfSymbols.rawValue
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+    @AppStorage("settings.verifyCopyChecksum") private var verifyCopyChecksum = false
+    @AppStorage("settings.sequentialTransfers") private var sequentialTransfers = false
+    @AppStorage("settings.transferSpeedLimitMBps") private var transferSpeedLimitMBps = 0
 #if DEBUG
     @AppStorage("settings.enableDebugOnLaunch") private var enableDebugOnLaunch = false
 #endif
@@ -224,6 +227,16 @@ struct SettingsView: View {
                 }
 
                 Toggle("Confirm before Move to Trash", isOn: $confirmMoveToTrash)
+                Toggle("Verify SHA-256 checksum after copy", isOn: $verifyCopyChecksum)
+                Toggle("Queue transfers sequentially", isOn: $sequentialTransfers)
+                Stepper(
+                    transferSpeedLimitMBps == 0
+                        ? "Speed limit: Unlimited"
+                        : "Speed limit: \(transferSpeedLimitMBps) MB/s",
+                    value: $transferSpeedLimitMBps,
+                    in: 0...500,
+                    step: 5
+                )
             }
             .formStyle(.grouped)
         }

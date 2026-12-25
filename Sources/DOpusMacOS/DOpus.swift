@@ -62,6 +62,10 @@ struct DOpusApp: App {
                     NotificationCenter.default.post(name: .dopusOpenCompare, object: nil)
                 }
                 .keyboardShortcut("d", modifiers: .command)
+                Button("Compare Selected Files…") {
+                    NotificationCenter.default.post(name: .dopusCompareFiles, object: nil)
+                }
+                .keyboardShortcut("d", modifiers: [.command, .option])
                 Button("Batch Rename…") {
                     NotificationCenter.default.post(name: .dopusOpenBatchRename, object: nil)
                 }
@@ -97,6 +101,7 @@ struct DOpusApp: App {
 extension Notification.Name {
     static let dopusOpenNetworkBrowser = Notification.Name("dopus.openNetworkBrowser")
     static let dopusOpenCompare = Notification.Name("dopus.openCompare")
+    static let dopusCompareFiles = Notification.Name("dopus.compareFiles")
     static let dopusOpenBatchRename = Notification.Name("dopus.openBatchRename")
     static let dopusOpenInspector = Notification.Name("dopus.openInspector")
     static let dopusToggleBranchView = Notification.Name("dopus.toggleBranchView")

@@ -114,6 +114,12 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     private let archiveActor = ArchiveActor()
     private let gitStatusActor = GitStatusActor()
     private var archiveEntriesByID: [String: ArchiveEntry] = [:]
+    private var archiveStack: [(archiveURL: URL, tempURL: URL?)] = []
+
+    /// True when browsing a `.zip` archive (mutations staged atomically via `ArchiveActor`).
+    package var isInsideWritableZip: Bool {
+        isInsideArchive && archiveURL?.pathExtension.lowercased() == "zip" && archiveStack.isEmpty
+    }
 
     // Inline rename
     @Published package var renamingID: String? = nil
@@ -222,6 +228,12 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         reloadDebounceTask = nil
         suggestionsTask?.cancel()
         suggestionsTask = nil
+        for frame in archiveStack {
+            if let tempURL = frame.tempURL {
+                try? fileManager.removeItem(at: tempURL.deletingLastPathComponent())
+            }
+        }
+        archiveStack.removeAll()
         Task { await watcher.stop() }
     }
 
@@ -558,8 +570,86 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         await navigate(to: base, addToHistory: false)
     }
 
-    /// Exit archive view and return to normal directory navigation.
+    /// Open a nested archive inside the currently browsed archive via a disposable temp directory.
+    package func openNestedArchive(_ entry: FileEntry) async {
+        guard isInsideArchive, let parentArchive = archiveURL,
+              let archiveEntry = archiveEntriesByID[entry.id] else { return }
+        isLoading = true
+        errorMessage = nil
+        do {
+            let tempURL = try await archiveActor.extractEntryToTemp(archiveEntry, from: parentArchive)
+            archiveStack.append((archiveURL: parentArchive, tempURL: tempURL))
+            await loadArchive(tempURL)
+        } catch {
+            isLoading = false
+            errorMessage = "Cannot open nested archive: \(error.localizedDescription)"
+        }
+    }
+
+    package func addToOpenArchive(_ urls: [URL]) async throws {
+        guard isInsideWritableZip, let zipURL = archiveURL else {
+            throw ArchiveError.unsupportedFormat("non-zip")
+        }
+        try await archiveActor.addEntries(urls, to: zipURL, inside: "")
+        await loadArchive(zipURL)
+    }
+
+    package func removeFromOpenArchive(_ targets: [FileEntry]) async {
+        guard isInsideWritableZip, let zipURL = archiveURL else {
+            errorMessage = "Archive is read-only. Extract files first."
+            return
+        }
+        let paths = targets.filter { !$0.isParentNavigation }.compactMap { archiveEntriesByID[$0.id]?.id }
+        guard !paths.isEmpty else { return }
+        do {
+            try await archiveActor.removeEntries(paths, from: zipURL)
+            await loadArchive(zipURL)
+        } catch {
+            errorMessage = "Remove from archive failed: \(error.localizedDescription)"
+        }
+    }
+
+    package func renameInOpenArchive(_ entry: FileEntry, to newName: String) async {
+        guard isInsideWritableZip, let zipURL = archiveURL,
+              let oldPath = archiveEntriesByID[entry.id]?.id else {
+            errorMessage = "Archive is read-only. Extract files first."
+            return
+        }
+        do {
+            try await archiveActor.renameEntry(oldPath, to: newName, in: zipURL)
+            await loadArchive(zipURL)
+        } catch {
+            errorMessage = "Archive rename failed: \(error.localizedDescription)"
+        }
+    }
+
+    package func createFolderInOpenArchive(name: String) async {
+        guard isInsideWritableZip, let zipURL = archiveURL else {
+            errorMessage = "Archive is read-only. Extract files first."
+            return
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
+            errorMessage = "Invalid folder name."
+            return
+        }
+        do {
+            try await archiveActor.createFolder(trimmed, in: zipURL)
+            await loadArchive(zipURL)
+        } catch {
+            errorMessage = "Create folder in archive failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Exit archive view and return to parent archive (if nested) or parent directory.
     package func exitArchive() async {
+        if let frame = archiveStack.popLast() {
+            if let tempURL = frame.tempURL {
+                try? fileManager.removeItem(at: tempURL.deletingLastPathComponent())
+            }
+            await loadArchive(frame.archiveURL)
+            return
+        }
         let exitedArchivePath = archiveURL?.standardizedFileURL.path
         let target = archiveURL?.deletingLastPathComponent() ?? fileManager.homeDirectoryForCurrentUser
         isInsideArchive = false
@@ -671,7 +761,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     }
 
     package func startInlineRename(_ entry: FileEntry) {
-        guard !entry.isParentNavigation, !isInsideArchive else { return }
+        guard !entry.isParentNavigation, (!isInsideArchive || isInsideWritableZip) else { return }
         renamingID = entry.id
         renameText = entry.name
     }
@@ -907,6 +997,10 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     // MARK: - New folder
 
     package func createNewFolder(name: String) async {
+        if isInsideWritableZip {
+            await createFolderInOpenArchive(name: name)
+            return
+        }
         guard !isInsideArchive else {
             errorMessage = "Archive is read-only. Extract files first."
             return
@@ -1062,6 +1156,10 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     }
 
     package func moveToTrash(_ entries: [FileEntry]) async {
+        if isInsideWritableZip {
+            await removeFromOpenArchive(entries)
+            return
+        }
         guard !isInsideArchive else {
             errorMessage = "Archive is read-only. Extract files first."
             return
@@ -1100,6 +1198,10 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     }
 
     package func deletePermanently(_ entries: [FileEntry]) async {
+        if isInsideWritableZip {
+            await removeFromOpenArchive(entries)
+            return
+        }
         guard !isInsideArchive else {
             errorMessage = "Archive is read-only. Extract files first."
             return
@@ -1135,6 +1237,10 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
     package func rename(_ entry: FileEntry, to newName: String) async {
         guard !entry.isParentNavigation else { return }
+        if isInsideWritableZip {
+            await renameInOpenArchive(entry, to: newName)
+            return
+        }
         guard !isInsideArchive else {
             errorMessage = "Archive is read-only. Extract files first."
             return

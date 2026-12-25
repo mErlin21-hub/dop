@@ -34,7 +34,7 @@ This page is optimized for coding agents to reduce search time.
 - File entry & operations: `Domain/Models/FileEntry.swift`, `Domain/Models/FileOperation.swift`
 - Button slots: `Domain/Models/ButtonSlot.swift`
 - Commands & expansion: `Commands/PaneCommand.swift`, `Commands/KeyBinding.swift`, `Commands/ParameterExpander.swift`
-- Power features: `Domain/BatchRenameEngine.swift`, `Domain/DirectoryCompareEngine.swift`, `Domain/FileInspectorService.swift`
+- Power features: `Domain/BatchRenameEngine.swift`, `Domain/DirectoryCompareEngine.swift`, `Domain/TextDiffEngine.swift`, `Domain/FileInspectorService.swift`, `Domain/FileSplitService.swift`
 - File type rules: `Domain/FileTypes/FileTypeRule.swift`, `Domain/FileTypes/FileTypeMatcher.swift`
 
 ## Pane State & Shared Stores (`Sources/DOpusCore/ViewModels/`)
@@ -78,6 +78,8 @@ This page is optimized for coding agents to reduce search time.
   - `ParentNavigationTests.swift`
   - `SearchActorTests.swift`
   - `TabbedPaneTests.swift`
+  - `TextDiffEngineTests.swift`
+  - `WritableArchiveAndSplitTests.swift`
   - `WatcherActorTests.swift`
 
 ## Expected Invariants

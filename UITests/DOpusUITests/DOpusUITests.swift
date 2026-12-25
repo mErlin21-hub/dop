@@ -59,20 +59,88 @@ final class DOpusUITests: XCTestCase {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("dopus-xcuitest-\(UUID().uuidString)", isDirectory: true)
         sandboxDir = tmp
-        try createFixtures(in: tmp)
+
+        let isScreenshotRun = ProcessInfo.processInfo.environment["DOPUS_CAPTURE_SCREENSHOTS"] == "1"
+        let leftPath: String
+        let rightPath: String
+        if isScreenshotRun {
+            let (l, r) = try createScreenshotFixtures(in: tmp)
+            leftPath = l.path
+            rightPath = r.path
+        } else {
+            try createFixtures(in: tmp)
+            leftPath = tmp.appendingPathComponent("left").path
+            rightPath = tmp.appendingPathComponent("right").path
+        }
 
         app = XCUIApplication(url: URL(fileURLWithPath: appPath))
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        if isScreenshotRun {
+            app.launchArguments += ["-settings.showFavorites", "YES", "-settings.buttonBarRows", "4"]
+        }
         app.launchEnvironment = [
             "DOPUS_SANDBOX_MODE": "1",
-            "DOPUS_SANDBOX_LEFT": tmp.appendingPathComponent("left").path,
-            "DOPUS_SANDBOX_RIGHT": tmp.appendingPathComponent("right").path,
+            "DOPUS_SANDBOX_LEFT": leftPath,
+            "DOPUS_SANDBOX_RIGHT": rightPath,
             "DOPUS_IPC_SOCKET": tmp.appendingPathComponent("dopus.sock").path
         ]
         app.launch()
 
-        let window = app.windows.firstMatch
-        XCTAssertTrue(window.waitForExistence(timeout: 10), "DOpus main window did not appear")
+        XCTAssertTrue(mainWindow.waitForExistence(timeout: 12), "DOpus main window did not appear")
         app.activate()
+    }
+
+    private func createScreenshotFixtures(in root: URL) throws -> (left: URL, right: URL) {
+        let fm = FileManager.default
+        let left = root.appendingPathComponent("left/DOpus-Demo", isDirectory: true)
+        let right = root.appendingPathComponent("right/Releases", isDirectory: true)
+        try fm.createDirectory(at: left.appendingPathComponent("Sources/Core"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: left.appendingPathComponent("Tests"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: left.appendingPathComponent("Resources"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: left.appendingPathComponent("docs"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: right.appendingPathComponent("Sources/Core"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: right.appendingPathComponent("docs"), withIntermediateDirectories: true)
+
+        let readmeLeft = left.appendingPathComponent("README.md")
+        try """
+        # DOpus Demo Project
+
+        Native Swift 6 dual-pane file manager for macOS.
+
+        ## Highlights
+        - Dual panes with tabs and Favorites sidebar
+        - Streaming 1 MB chunked copy/move with SHA-256 verification
+        - Batch Multi-Rename, Compare & Sync, Side-by-Side Diff
+        - Companion CLI and 9-tool MCP server for AI agents
+        """.data(using: .utf8)!.write(to: readmeLeft)
+
+        try """
+        # DOpus Demo Project
+
+        Native Swift 6 dual-pane file manager for macOS.
+
+        ## Highlights
+        - Dual panes with tabs, Hotlist (⌘J), and Branch View (⌘⇧B)
+        - Streaming copy/move with SHA-256 verification & speed limit
+        - Writable .zip archives, Compare & Sync, Side-by-Side Diff
+        - Companion CLI, AppleScript, and 9-tool MCP server
+        - Split & Combine files with manifest verification
+        """.data(using: .utf8)!.write(to: right.appendingPathComponent("README.md"))
+
+        try "// swift-tools-version: 6.0\nimport PackageDescription\n"
+            .data(using: .utf8)!.write(to: left.appendingPathComponent("Package.swift"))
+        try "// Engine v1\n".data(using: .utf8)!.write(to: left.appendingPathComponent("Sources/Core/Engine.swift"))
+        try "// Engine v2\n".data(using: .utf8)!.write(to: right.appendingPathComponent("Sources/Core/Engine.swift"))
+        try "# Changelog\n\n## [0.9.5]\n- MCP Server & CLI\n"
+            .data(using: .utf8)!.write(to: left.appendingPathComponent("CHANGELOG.md"))
+        try Data(repeating: 0xAB, count: 48_120).write(to: left.appendingPathComponent("AppIcon.png"))
+        try Data(repeating: 0xCD, count: 124_800).write(to: left.appendingPathComponent("Archive.zip"))
+        try? (left.appendingPathComponent("Package.swift") as NSURL).setResourceValue(["Green"], forKey: .tagNamesKey)
+        try? (left.appendingPathComponent("CHANGELOG.md") as NSURL).setResourceValue(["Blue"], forKey: .tagNamesKey)
+        try? (left.appendingPathComponent("Archive.zip") as NSURL).setResourceValue(["Orange"], forKey: .tagNamesKey)
+        try "Release notes for v0.9.5\n".data(using: .utf8)!.write(to: right.appendingPathComponent("ReleaseNotes.md"))
+        try Data(repeating: 0xEF, count: 5_760_000).write(to: right.appendingPathComponent("DOpus-0.9.5.dmg"))
+        return (left, right)
     }
 
     override func tearDownWithError() throws {
@@ -86,7 +154,7 @@ final class DOpusUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    private var mainWindow: XCUIElement { app.windows.firstMatch }
+    private var mainWindow: XCUIElement { app.windows["main"].firstMatch }
     private var leftTable: XCUIElement { mainWindow.outlines["pane.left.table"].firstMatch }
     private var rightTable: XCUIElement { mainWindow.outlines["pane.right.table"].firstMatch }
 
@@ -280,5 +348,79 @@ final class DOpusUITests: XCTestCase {
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: dst.path), "notes.md was not copied to right pane")
         XCTAssertEqual(try Data(contentsOf: src), try Data(contentsOf: dst))
+    }
+
+    func testCaptureGitHubScreenshots() throws {
+        guard ProcessInfo.processInfo.environment["DOPUS_CAPTURE_SCREENSHOTS"] == "1" else {
+            return
+        }
+
+        let fm = FileManager.default
+        let win = mainWindow
+        XCTAssertTrue(leftTable.waitForExistence(timeout: 8), "Left table did not appear")
+        let readmeEl = waitForFileRow("README.md", timeout: 8)
+        XCTAssertTrue(readmeEl.exists, "README.md not visible in showcase fixture")
+        readmeEl.click()
+        sleep(1)
+
+        let outDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dopus-gh-pngs", isDirectory: true)
+        try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        func save(_ name: String) throws {
+            let shot = win.screenshot()
+            let dest = outDir.appendingPathComponent(name)
+            try shot.pngRepresentation.write(to: dest)
+            print("SCREENSHOT_PATH=\(name)=\(dest.path)")
+        }
+
+        // 1. Main dual-pane view
+        try save("screenshot-main.png")
+
+        // 2. Compare & Sync Panes sheet (with Subfolders / Mirror / Diff)
+        let compareBtn = win.buttons["toolbar.compare"].firstMatch
+        if compareBtn.waitForExistence(timeout: 4) {
+            compareBtn.click()
+        } else {
+            app.typeKey("d", modifierFlags: .command)
+        }
+        XCTAssertTrue(win.staticTexts["Compare & Sync Panes"].firstMatch.waitForExistence(timeout: 6))
+        let subToggle = win.checkBoxes["Subfolders"].firstMatch
+        if subToggle.waitForExistence(timeout: 3) {
+            subToggle.click()
+            sleep(1)
+        }
+        try save("screenshot-compare.png")
+
+        // 3. Side-by-Side Text Diff sheet (from Compare sheet's Diff button on README.md)
+        let diffByExact = win.buttons["Diff README.md"].firstMatch
+        let diffByPrefix = win.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Diff ")).firstMatch
+        let diffBtn = diffByExact.waitForExistence(timeout: 3) ? diffByExact : diffByPrefix
+        if diffBtn.waitForExistence(timeout: 4) {
+            diffBtn.click()
+            sleep(1)
+            try save("screenshot-diff.png")
+            let diffClose = win.sheets.firstMatch.buttons["Close"].firstMatch
+            if diffClose.exists { diffClose.click() } else { app.typeKey(.escape, modifierFlags: []) }
+            sleep(1)
+        }
+
+        let compareClose = win.buttons["Close"].firstMatch
+        if compareClose.exists { compareClose.click() } else { app.typeKey(.escape, modifierFlags: []) }
+        sleep(1)
+
+        // 4. Get Info Inspector sheet (with SHA-256 & MD5 computed)
+        readmeEl.click()
+        app.typeKey("i", modifierFlags: .command)
+        let inspector = win.sheets.firstMatch
+        XCTAssertTrue(inspector.waitForExistence(timeout: 6))
+        let calcBtn = inspector.buttons["Calculate SHA-256 & MD5"].firstMatch
+        if calcBtn.waitForExistence(timeout: 4) {
+            calcBtn.click()
+            sleep(1)
+        }
+        try save("screenshot-inspector.png")
+        let inspClose = inspector.buttons["Close"].firstMatch
+        if inspClose.exists { inspClose.click() } else { app.typeKey(.escape, modifierFlags: []) }
     }
 }

@@ -44,7 +44,7 @@ package final class FileTypeMatcher: Sendable {
                 entry.contentType.conforms(to: targetType)
 
         case .filenameGlob(let pattern):
-            return globMatches(pattern: pattern, string: entry.name)
+            return Self.globMatches(pattern: pattern, string: entry.name)
 
         case .hasExtension(let ext):
             let cleaned = ext.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
@@ -61,7 +61,7 @@ package final class FileTypeMatcher: Sendable {
     }
 
     /// Iterative case-insensitive glob matching supporting `*` and `?` in O(N*M) worst-case time.
-    private func globMatches(pattern: String, string: String) -> Bool {
+    package static func globMatches(pattern: String, string: String) -> Bool {
         let p = Array(pattern.lowercased())
         let s = Array(string.lowercased())
         var pIdx = 0

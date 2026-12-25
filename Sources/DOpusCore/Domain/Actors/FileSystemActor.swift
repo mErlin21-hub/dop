@@ -1,7 +1,18 @@
+import CryptoKit
 import Foundation
 #if canImport(Darwin)
 import Darwin
 #endif
+
+package struct TransferOptions: Sendable {
+    package let verifyChecksum: Bool
+    package let speedLimitBytesPerSec: Int64?
+
+    package init(verifyChecksum: Bool = false, speedLimitBytesPerSec: Int64? = nil) {
+        self.verifyChecksum = verifyChecksum
+        self.speedLimitBytesPerSec = speedLimitBytesPerSec
+    }
+}
 
 package enum FileCopyError: LocalizedError {
     case destinationNotDirectory(URL)
@@ -11,6 +22,7 @@ package enum FileCopyError: LocalizedError {
     case overwriteFailed(source: URL, destination: URL, underlying: Error)
     case copyFailed(source: URL, destination: URL, underlying: Error)
     case moveFailed(source: URL, destination: URL, underlying: Error)
+    case checksumMismatch(source: URL, destination: URL, expected: String, actual: String)
 
     package var errorDescription: String? {
         switch self {
@@ -28,6 +40,8 @@ package enum FileCopyError: LocalizedError {
             return "Failed to copy \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
         case .moveFailed(let source, let destination, let underlying):
             return "Failed to move \(source.lastPathComponent) to \(destination.path): \(underlying.localizedDescription)"
+        case .checksumMismatch(let source, let destination, let expected, let actual):
+            return "SHA-256 verification failed for \(source.lastPathComponent) → \(destination.lastPathComponent) (expected \(expected.prefix(12))…, got \(actual.prefix(12))…)."
         }
     }
 }
@@ -207,12 +221,22 @@ package actor FileSystemActor {
         }
     }
 
-    package func copyItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
-        transferItems(sources, to: destination, mode: .copy, policy: policy)
+    package func copyItems(
+        _ sources: [URL],
+        to destination: URL,
+        policy: ConflictPolicy = .overwrite,
+        options: TransferOptions = TransferOptions()
+    ) -> AsyncThrowingStream<CopyProgress, Error> {
+        transferItems(sources, to: destination, mode: .copy, policy: policy, options: options)
     }
 
-    package func moveItems(_ sources: [URL], to destination: URL, policy: ConflictPolicy = .overwrite) -> AsyncThrowingStream<CopyProgress, Error> {
-        transferItems(sources, to: destination, mode: .move, policy: policy)
+    package func moveItems(
+        _ sources: [URL],
+        to destination: URL,
+        policy: ConflictPolicy = .overwrite,
+        options: TransferOptions = TransferOptions()
+    ) -> AsyncThrowingStream<CopyProgress, Error> {
+        transferItems(sources, to: destination, mode: .move, policy: policy, options: options)
     }
 
     package func rename(_ url: URL, to newName: String) throws -> URL {
@@ -380,7 +404,13 @@ package actor FileSystemActor {
 
     // MARK: - Streaming transfer engine
 
-    private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
+    private func transferItems(
+        _ sources: [URL],
+        to destination: URL,
+        mode: TransferMode,
+        policy: ConflictPolicy,
+        options: TransferOptions
+    ) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 let fm = FileManager.default
@@ -508,10 +538,12 @@ package actor FileSystemActor {
                                 }
                             }
                             do {
-                                try Self.copyItemStreaming(
+                                try await Self.copyItemStreaming(
                                     from: source,
                                     to: tempURL,
+                                    finalDestination: destinationURL,
                                     fm: fm,
+                                    options: options,
                                     onBytesCopied: { bytes in
                                         completedBytes += bytes
                                         emitProgress(source.lastPathComponent, "copying", false)
@@ -548,12 +580,13 @@ package actor FileSystemActor {
                                         completedUnits += measured.files
                                         completedBytes += measured.bytes
                                     } else {
-                                        try Self.crossVolumeMove(
+                                        try await Self.crossVolumeMove(
                                             from: source,
                                             to: destinationURL,
                                             overwrite: true,
                                             destinationDir: destination,
                                             fm: fm,
+                                            options: options,
                                             onBytesCopied: { bytes in
                                                 completedBytes += bytes
                                                 emitProgress(source.lastPathComponent, "moving", false)
@@ -571,12 +604,13 @@ package actor FileSystemActor {
                                         completedUnits += measured.files
                                         completedBytes += measured.bytes
                                     } else if errno == EXDEV {
-                                        try Self.crossVolumeMove(
+                                        try await Self.crossVolumeMove(
                                             from: source,
                                             to: destinationURL,
                                             overwrite: false,
                                             destinationDir: destination,
                                             fm: fm,
+                                            options: options,
                                             onBytesCopied: { bytes in
                                                 completedBytes += bytes
                                                 emitProgress(source.lastPathComponent, "moving", false)
@@ -618,10 +652,12 @@ package actor FileSystemActor {
     private static func copyItemStreaming(
         from source: URL,
         to destination: URL,
+        finalDestination: URL,
         fm: FileManager,
+        options: TransferOptions,
         onBytesCopied: (Int64) -> Void,
         onFileFinished: (String) -> Void
-    ) throws {
+    ) async throws {
         try Task.checkCancellation()
 
         if isSymlink(at: source) {
@@ -636,10 +672,13 @@ package actor FileSystemActor {
             let children = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil, options: [])
             for child in children {
                 let childDst = destination.appendingPathComponent(child.lastPathComponent)
-                try copyItemStreaming(
+                let childFinal = finalDestination.appendingPathComponent(child.lastPathComponent)
+                try await copyItemStreaming(
                     from: child,
                     to: childDst,
+                    finalDestination: childFinal,
                     fm: fm,
+                    options: options,
                     onBytesCopied: onBytesCopied,
                     onFileFinished: onFileFinished
                 )
@@ -650,15 +689,23 @@ package actor FileSystemActor {
             return
         }
 
-        try copyFileChunked(from: source, to: destination, onBytesCopied: onBytesCopied)
+        try await copyFileChunked(
+            from: source,
+            to: destination,
+            finalDestination: finalDestination,
+            options: options,
+            onBytesCopied: onBytesCopied
+        )
         onFileFinished(source.lastPathComponent)
     }
 
     private static func copyFileChunked(
         from source: URL,
         to destination: URL,
+        finalDestination: URL,
+        options: TransferOptions,
         onBytesCopied: (Int64) -> Void
-    ) throws {
+    ) async throws {
         var st = stat()
         guard lstat(source.path, &st) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT)
@@ -689,9 +736,21 @@ package actor FileSystemActor {
             if dstOpen { Darwin.close(dstFD) }
         }
 
-        let chunkSize = 1024 * 1024 // 1 MB
+        let defaultChunkSize = 1024 * 1024 // 1 MB
+        let speedLimit = options.speedLimitBytesPerSec.flatMap { $0 > 0 ? $0 : nil }
+        let chunkSize: Int
+        if let limit = speedLimit {
+            chunkSize = max(4096, min(defaultChunkSize, Int(min(Int64(defaultChunkSize), max(4096, limit / 4)))))
+        } else {
+            chunkSize = defaultChunkSize
+        }
+
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: chunkSize, alignment: 4096)
         defer { buffer.deallocate() }
+
+        var hasher: SHA256? = options.verifyChecksum ? SHA256() : nil
+        let startTime = ContinuousClock.Instant.now
+        var totalBytesWritten: Int64 = 0
 
         while true {
             try Task.checkCancellation()
@@ -704,6 +763,10 @@ package actor FileSystemActor {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
 
+            if hasher != nil {
+                hasher?.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: bytesRead))
+            }
+
             var writtenTotal = 0
             while writtenTotal < bytesRead {
                 let written = Darwin.write(dstFD, buffer.advanced(by: writtenTotal), bytesRead - writtenTotal)
@@ -714,6 +777,18 @@ package actor FileSystemActor {
                 writtenTotal += written
             }
             onBytesCopied(Int64(bytesRead))
+
+            if let limit = speedLimit {
+                totalBytesWritten += Int64(bytesRead)
+                let expectedSeconds = Double(totalBytesWritten) / Double(limit)
+                let elapsed = startTime.duration(to: ContinuousClock.Instant.now)
+                let elapsedSeconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                let sleepSeconds = expectedSeconds - elapsedSeconds
+                if sleepSeconds > 0.001 {
+                    let sleepMillis = max(1, Int(sleepSeconds * 1000))
+                    try await Task.sleep(for: .milliseconds(sleepMillis))
+                }
+            }
         }
 
         Darwin.close(dstFD)
@@ -722,6 +797,20 @@ package actor FileSystemActor {
         #if os(macOS)
         copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_METADATA))
         #endif
+
+        if let finalized = hasher?.finalize() {
+            let expectedHash = finalized.map { String(format: "%02x", $0) }.joined()
+            let actualHash = try await FileInspectorService.sha256(for: destination)
+            if expectedHash != actualHash {
+                try? FileManager.default.removeItem(at: destination)
+                throw FileCopyError.checksumMismatch(
+                    source: source,
+                    destination: finalDestination,
+                    expected: expectedHash,
+                    actual: actualHash
+                )
+            }
+        }
     }
 
     private static func commitStagedItem(
@@ -794,19 +883,22 @@ package actor FileSystemActor {
         overwrite: Bool,
         destinationDir: URL,
         fm: FileManager,
+        options: TransferOptions,
         onBytesCopied: (Int64) -> Void,
         onFileFinished: (String) -> Void
-    ) throws {
+    ) async throws {
         let tempURL = destinationDir.appendingPathComponent(".dopus-tmp-\(UUID().uuidString)")
         defer {
             if entryExists(at: tempURL) {
                 try? fm.removeItem(at: tempURL)
             }
         }
-        try copyItemStreaming(
+        try await copyItemStreaming(
             from: source,
             to: tempURL,
+            finalDestination: destinationURL,
             fm: fm,
+            options: options,
             onBytesCopied: onBytesCopied,
             onFileFinished: onFileFinished
         )

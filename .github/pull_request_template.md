@@ -1,12 +1,17 @@
-## Feature Testability Checklist
+## Summary
 
-- [ ] I added or updated tests in Tests/ for this feature.
-- [ ] I added structured debug events for key actions and failures.
-- [ ] I can reproduce the feature path via debug bridge commands (or explained why not).
-- [ ] I ran `swift build` and `swift test` locally.
+<!-- Briefly describe what changed and why. -->
 
-## Debug Notes
+## Verification Checklist
 
-- Commands used:
-- Expected debug events:
-- Failure signals to watch:
+- [ ] `make test` passes (0 warnings across all targets)
+- [ ] Added or updated unit tests in `Tests/DOpusTests/`
+- [ ] Updated relevant documentation (`README.md` or `docs/**/*.md`)
+- [ ] Commit message includes `Docs-Update: yes|no` (and `Docs-Path:` when `yes`)
+- [ ] For macOS UI/IPC/transfer changes: ran `make e2e` (strict isolation passed)
+- [ ] For major GUI changes: ran `make ui-test`
+- [ ] For localization changes: validated `Resources/Localizable.xcstrings` via `xcrun xcstringstool compile`
+
+## Notes for Reviewers
+
+<!-- Screenshots, edge cases tested, or follow-ups. -->

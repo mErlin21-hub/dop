@@ -1,0 +1,61 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in DOpus
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please include reproduction steps so we can fix it quickly.
+  - type: input
+    id: version
+    attributes:
+      label: DOpus Version
+      placeholder: "e.g. 0.9.5 (build 12)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS Version & Architecture
+      placeholder: "e.g. macOS 15.2 (Apple Silicon arm64)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Dual-pane / Navigation / Tabs
+        - File Transfers (Copy / Move / Delete)
+        - Batch Rename / Compare & Sync / Get Info
+        - Archives / Search / Branch View
+        - Network Browser (SMB / AFP / WebDAV)
+        - Button Bar / Shortcuts / Command Bar
+        - CLI / MCP / AppleScript
+        - Settings / iCloud Sync / Localization
+        - DOpusPad (iPadOS / iOS)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open DOpus
+        2. Select ...
+        3. Press ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Diagnostics (optional)
+      description: Output from `log stream --predicate 'subsystem == "com.rvandlik.dopus"' --level info`
+      render: shell

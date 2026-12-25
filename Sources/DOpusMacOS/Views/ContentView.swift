@@ -38,6 +38,8 @@ struct ContentView: View {
     @State private var lastBatchRenameRecord: BatchRenameRecord?
     @State private var inspectingURL: URL?
     @State private var viewingEntry: FileEntry?
+    @State private var diffPair: DiffFilePair?
+    @State private var splitCombineTarget: SplitCombineTarget?
     @State private var tableFocusToken: Int = 0
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
@@ -52,6 +54,9 @@ struct ContentView: View {
     @AppStorage("settings.showCommandBar") private var showCommandBar = false
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+    @AppStorage("settings.verifyCopyChecksum") private var verifyCopyChecksum = false
+    @AppStorage("settings.sequentialTransfers") private var sequentialTransfers = false
+    @AppStorage("settings.transferSpeedLimitMBps") private var transferSpeedLimitMBps = 0
 
     init() {
         let fs = FileSystemActor()
@@ -61,8 +66,23 @@ struct ContentView: View {
         _rightTabs = StateObject(wrappedValue: TabbedPane(initialPath: home, fileSystem: fs, paneLabel: "right"))
     }
 
+    private var batchRenameBinding: Binding<Bool> {
+        Binding(
+            get: { batchRenameURLs != nil },
+            set: { if !$0 { batchRenameURLs = nil } }
+        )
+    }
+
+    private var inspectingBinding: Binding<Bool> {
+        Binding(
+            get: { inspectingURL != nil },
+            set: { if !$0 { inspectingURL = nil } }
+        )
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        applySheets(
+            VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 if showFavorites {
                     FavoritesSidebarView(
@@ -144,6 +164,7 @@ struct ContentView: View {
             }
         }
         .task {
+            opsQueue.sequentialQueueEnabled = sequentialTransfers
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured
             }
@@ -202,6 +223,18 @@ struct ContentView: View {
                 focusActivePaneTable()
             }
         }
+        .onChange(of: sequentialTransfers) { _, newValue in
+            opsQueue.sequentialQueueEnabled = newValue
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusCompareFiles)) { _ in
+            guard !leftTabs.active.isInsideArchive, !rightTabs.active.isInsideArchive,
+                  let left = leftTabs.active.selectedEntry, !left.isDirectory,
+                  let right = rightTabs.active.selectedEntry, !right.isDirectory else {
+                activeSelectedPane.errorMessage = "Select one file in each pane to compare."
+                return
+            }
+            diffPair = DiffFilePair(leftURL: left.url, rightURL: right.url)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenCompare)) { _ in
             compareLeftURL = leftTabs.active.currentURL
             compareRightURL = rightTabs.active.currentURL
@@ -241,11 +274,39 @@ struct ContentView: View {
                 QuickLookController.shared.updateSelectionIfVisible(urls: rightTabs.active.selectedURLs())
             }
         }
+        )
+    }
+
+    @ViewBuilder
+    private func applySheets<Content: View>(_ content: Content) -> some View {
+        content
         .sheet(item: $viewingEntry) { entry in
             FileViewerSheet(
                 entry: entry,
                 onClose: { viewingEntry = nil },
                 onQuickLook: { QuickLookController.shared.toggle(urls: [entry.url]) }
+            )
+        }
+        .sheet(item: $diffPair) { pair in
+            FileDiffSheet(
+                leftURL: pair.leftURL,
+                rightURL: pair.rightURL,
+                onClose: { diffPair = nil }
+            )
+        }
+        .sheet(item: $splitCombineTarget) { target in
+            FileSplitCombineSheet(
+                targetURL: target.url,
+                defaultOutputDirectory: inactiveSelectedPane.currentURL,
+                onCompleted: {
+                    let l = leftTabs.active
+                    let r = rightTabs.active
+                    Task {
+                        if !l.isInsideArchive { await l.load() }
+                        if !r.isInsideArchive { await r.load() }
+                    }
+                },
+                onClose: { splitCombineTarget = nil }
             )
         }
         .sheet(isPresented: $showHotlist) {
@@ -266,96 +327,13 @@ struct ContentView: View {
             compareLeftURL = nil
             compareRightURL = nil
         }) {
-            let leftURL = compareLeftURL ?? leftTabs.active.currentURL
-            let rightURL = compareRightURL ?? rightTabs.active.currentURL
-            CompareSyncSheet(
-                leftDir: leftURL,
-                rightDir: rightURL,
-                includeHidden: leftTabs.active.showHiddenFiles || rightTabs.active.showHiddenFiles,
-                onSelectDifferences: { leftIDs, rightIDs in
-                    leftTabs.active.selectedIDs = leftIDs
-                    rightTabs.active.selectedIDs = rightIDs
-                },
-                onSyncLeftToRight: { urls in
-                    guard !urls.isEmpty else { return }
-                    runTransfer(
-                        mode: .copy,
-                        sources: urls,
-                        destination: rightURL,
-                        policy: .overwrite,
-                        sourcePane: leftTabs.active,
-                        destinationPane: rightTabs.active
-                    )
-                },
-                onSyncRightToLeft: { urls in
-                    guard !urls.isEmpty else { return }
-                    runTransfer(
-                        mode: .copy,
-                        sources: urls,
-                        destination: leftURL,
-                        policy: .overwrite,
-                        sourcePane: rightTabs.active,
-                        destinationPane: leftTabs.active
-                    )
-                },
-                onClose: {
-                    showCompareSheet = false
-                    compareLeftURL = nil
-                    compareRightURL = nil
-                }
-            )
+            compareSheetContent
         }
-        .sheet(isPresented: Binding(
-            get: { batchRenameURLs != nil },
-            set: { if !$0 { batchRenameURLs = nil } }
-        )) {
-            if let urls = batchRenameURLs {
-                BatchRenameSheet(
-                    urls: urls,
-                    lastRecord: lastBatchRenameRecord,
-                    onApply: { items in
-                        do {
-                            let record = try BatchRenameEngine.apply(items)
-                            lastBatchRenameRecord = record
-                            batchRenameURLs = nil
-                            let pane = activeSelectedPane
-                            Task { await pane.load() }
-                            return nil
-                        } catch {
-                            return error.localizedDescription
-                        }
-                    },
-                    onUndoLast: {
-                        guard let record = lastBatchRenameRecord else { return nil }
-                        do {
-                            try BatchRenameEngine.undo(record)
-                            lastBatchRenameRecord = nil
-                            batchRenameURLs = nil
-                            let pane = activeSelectedPane
-                            Task { await pane.load() }
-                            return nil
-                        } catch {
-                            return "Undo failed: \(error.localizedDescription)"
-                        }
-                    },
-                    onCancel: { batchRenameURLs = nil }
-                )
-            }
+        .sheet(isPresented: batchRenameBinding) {
+            batchRenameSheetContent
         }
-        .sheet(isPresented: Binding(
-            get: { inspectingURL != nil },
-            set: { if !$0 { inspectingURL = nil } }
-        )) {
-            if let url = inspectingURL {
-                FileInspectorSheet(
-                    url: url,
-                    onMetadataChanged: {
-                        let pane = activeSelectedPane
-                        Task { await pane.load() }
-                    },
-                    onClose: { inspectingURL = nil }
-                )
-            }
+        .sheet(isPresented: inspectingBinding) {
+            inspectorSheetContent
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
@@ -473,6 +451,98 @@ struct ContentView: View {
     }
 
     @ViewBuilder
+    private var compareSheetContent: some View {
+        let leftURL = compareLeftURL ?? leftTabs.active.currentURL
+        let rightURL = compareRightURL ?? rightTabs.active.currentURL
+        CompareSyncSheet(
+            leftDir: leftURL,
+            rightDir: rightURL,
+            includeHidden: leftTabs.active.showHiddenFiles || rightTabs.active.showHiddenFiles,
+            onSelectDifferences: { leftIDs, rightIDs in
+                leftTabs.active.selectedIDs = leftIDs
+                rightTabs.active.selectedIDs = rightIDs
+            },
+            onSyncLeftToRight: { urls in
+                guard !urls.isEmpty else { return }
+                runTransfer(
+                    mode: .copy,
+                    sources: urls,
+                    destination: rightURL,
+                    policy: .overwrite,
+                    sourcePane: leftTabs.active,
+                    destinationPane: rightTabs.active
+                )
+            },
+            onSyncRightToLeft: { urls in
+                guard !urls.isEmpty else { return }
+                runTransfer(
+                    mode: .copy,
+                    sources: urls,
+                    destination: leftURL,
+                    policy: .overwrite,
+                    sourcePane: rightTabs.active,
+                    destinationPane: leftTabs.active
+                )
+            },
+            onClose: {
+                showCompareSheet = false
+                compareLeftURL = nil
+                compareRightURL = nil
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var batchRenameSheetContent: some View {
+        if let urls = batchRenameURLs {
+            BatchRenameSheet(
+                urls: urls,
+                lastRecord: lastBatchRenameRecord,
+                onApply: { items in
+                    do {
+                        let record = try BatchRenameEngine.apply(items)
+                        lastBatchRenameRecord = record
+                        batchRenameURLs = nil
+                        let pane = activeSelectedPane
+                        Task { await pane.load() }
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                },
+                onUndoLast: {
+                    guard let record = lastBatchRenameRecord else { return nil }
+                    do {
+                        try BatchRenameEngine.undo(record)
+                        lastBatchRenameRecord = nil
+                        batchRenameURLs = nil
+                        let pane = activeSelectedPane
+                        Task { await pane.load() }
+                        return nil
+                    } catch {
+                        return "Undo failed: \(error.localizedDescription)"
+                    }
+                },
+                onCancel: { batchRenameURLs = nil }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var inspectorSheetContent: some View {
+        if let url = inspectingURL {
+            FileInspectorSheet(
+                url: url,
+                onMetadataChanged: {
+                    let pane = activeSelectedPane
+                    Task { await pane.load() }
+                },
+                onClose: { inspectingURL = nil }
+            )
+        }
+    }
+
+    @ViewBuilder
     private func paneCard(tabs: TabbedPane, side: PaneSide) -> some View {
         let isActive = activePane == side
         VStack(spacing: 0) {
@@ -527,6 +597,10 @@ struct ContentView: View {
                     let pane = tabs.active
                     Task { await pane.calculateFolderSizes(for: dirs) }
                 },
+                onSplitCombine: { entry in
+                    guard !tabs.active.isInsideArchive, !entry.isDirectory else { return }
+                    splitCombineTarget = SplitCombineTarget(url: entry.url)
+                },
                 focusToken: tableFocusToken,
                 onRequestTableFocus: { focusActivePaneTable() },
                 tableViewBox: side == .left ? leftTableBox : rightTableBox
@@ -560,11 +634,17 @@ struct ContentView: View {
         if destinationPane.isInsideArchive {
             let sources = sourcePane.selectedURLs()
             guard !sources.isEmpty else { return }
+            if destinationPane.isInsideWritableZip && mode == .copy && !sourcePane.isInsideArchive {
+                runAddToZip(sources: sources, zipPane: destinationPane)
+                return
+            }
             recordTransferFailure(
                 mode: mode,
                 sources: sources,
                 destination: destinationPane.archiveURL ?? destinationPane.currentURL,
-                message: "Cannot copy or move directly into an archive."
+                message: destinationPane.isInsideWritableZip
+                    ? "Use Copy (F5) to add local files into an open .zip archive."
+                    : "Cannot copy or move directly into a read-only archive."
             )
             return
         }
@@ -704,6 +784,45 @@ struct ContentView: View {
         opsQueue.add(op)
     }
 
+    private func runAddToZip(sources: [URL], zipPane: PaneViewModel) {
+        let zipName = zipPane.archiveURL?.lastPathComponent ?? "archive.zip"
+        let label = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
+        var op = FileOperation(kind: .copy, description: "Add \(label) → \(zipName)")
+        op.totalItems = sources.count
+        op.progress = nil
+        op.startedAt = Date()
+        opsQueue.enqueue(operation: op) { opID in
+            await MainActor.run {
+                opsQueue.update(id: opID) { $0.state = .running }
+            }
+            do {
+                try await zipPane.addToOpenArchive(sources)
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.progress = 1.0
+                        $0.completedItems = $0.totalItems
+                        $0.state = .completed
+                        $0.completedAt = Date()
+                    }
+                }
+            } catch is CancellationError {
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.state = .cancelled
+                        $0.completedAt = Date()
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.state = .failed(error.localizedDescription)
+                        $0.completedAt = Date()
+                    }
+                }
+            }
+        }
+    }
+
     private func runTransfer(
         mode: TransferMode,
         sources: [URL],
@@ -717,6 +836,12 @@ struct ContentView: View {
 
         let capturedSource = sourcePane ?? activeSelectedPane
         let capturedDestination = destinationPane ?? inactiveSelectedPane
+        let speedLimitBytes: Int64? = transferSpeedLimitMBps > 0 ? Int64(transferSpeedLimitMBps) * 1_048_576 : nil
+        let transferOptions = TransferOptions(
+            verifyChecksum: verifyCopyChecksum,
+            speedLimitBytesPerSec: speedLimitBytes
+        )
+        let fs = fileSystem
 
         let srcPath = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
         let desc = "\(srcPath) → \(destination.lastPathComponent)"
@@ -724,29 +849,32 @@ struct ContentView: View {
             kind: mode == .copy ? .copy : .move,
             description: desc
         )
-        op.state = .running
+        op.state = opsQueue.sequentialQueueEnabled ? .queued : .running
         op.totalItems = sources.count
         op.progress = 0.0
         op.startedAt = Date()
-        opsQueue.add(op)
-        let opID = op.id
 
-        let task = Task {
+        opsQueue.enqueue(operation: op) { opID in
+            await MainActor.run {
+                opsQueue.update(id: opID) { $0.state = .running; $0.startedAt = Date() }
+            }
             do {
                 let stream: AsyncThrowingStream<CopyProgress, Error>
                 if mode == .copy {
-                    stream = await fileSystem.copyItems(sources, to: destination, policy: policy)
+                    stream = await fs.copyItems(sources, to: destination, policy: policy, options: transferOptions)
                 } else {
-                    stream = await fileSystem.moveItems(sources, to: destination, policy: policy)
+                    stream = await fs.moveItems(sources, to: destination, policy: policy, options: transferOptions)
                 }
                 for try await update in stream {
-                    opsQueue.update(id: opID) {
-                        $0.progress = update.fraction
-                        $0.currentItem = update.currentName
-                        $0.completedItems = update.completedItems
-                        $0.totalItems = update.totalItems
-                        $0.completedBytes = update.completedBytes
-                        $0.totalBytes = update.totalBytes
+                    await MainActor.run {
+                        opsQueue.update(id: opID) {
+                            $0.progress = update.fraction
+                            $0.currentItem = update.currentName
+                            $0.completedItems = update.completedItems
+                            $0.totalItems = update.totalItems
+                            $0.completedBytes = update.completedBytes
+                            $0.totalBytes = update.totalBytes
+                        }
                     }
                     await DebugEventLogger.shared.log(
                         category: mode.rawValue, action: "progress",
@@ -756,30 +884,37 @@ struct ContentView: View {
                                   "bytes": String(update.completedBytes)]
                     )
                 }
-                if !capturedSource.isInsideArchive {
+                if await !capturedSource.isInsideArchive {
                     await capturedSource.load()
                 }
-                if capturedDestination !== capturedSource && !capturedDestination.isInsideArchive {
-                    await capturedDestination.load()
+                if capturedDestination !== capturedSource {
+                    if await !capturedDestination.isInsideArchive {
+                        await capturedDestination.load()
+                    }
                 }
-                opsQueue.update(id: opID) {
-                    $0.progress = 1.0
-                    $0.state = .completed
-                    $0.completedAt = Date()
+                await MainActor.run {
+                    opsQueue.update(id: opID) {
+                        $0.progress = 1.0
+                        $0.state = .completed
+                        $0.completedAt = Date()
+                    }
                 }
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "completed")
             } catch is CancellationError {
-                opsQueue.update(id: opID) { $0.state = .cancelled; $0.completedAt = Date() }
+                await MainActor.run {
+                    opsQueue.update(id: opID) { $0.state = .cancelled; $0.completedAt = Date() }
+                }
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "cancelled")
             } catch {
-                opsQueue.update(id: opID) { $0.state = .failed(error.localizedDescription); $0.completedAt = Date() }
+                await MainActor.run {
+                    opsQueue.update(id: opID) { $0.state = .failed(error.localizedDescription); $0.completedAt = Date() }
+                }
                 await DebugEventLogger.shared.log(
                     category: mode.rawValue, action: "error",
                     payload: ["message": error.localizedDescription]
                 )
             }
         }
-        opsQueue.register(id: opID, task: task)
     }
 
     @MainActor
@@ -1170,11 +1305,17 @@ struct ContentView: View {
         let dstPane = destinationPane == .left ? leftTabs.active : rightTabs.active
         let srcPane = destinationPane == .left ? rightTabs.active : leftTabs.active
         if dstPane.isInsideArchive {
+            if dstPane.isInsideWritableZip && mode == .copy {
+                runAddToZip(sources: uniqueURLs, zipPane: dstPane)
+                return
+            }
             recordTransferFailure(
                 mode: mode,
                 sources: uniqueURLs,
                 destination: dstPane.archiveURL ?? dstPane.currentURL,
-                message: "Cannot copy or move directly into an archive."
+                message: dstPane.isInsideWritableZip
+                    ? "Drop without ⌘ to copy files into an open .zip archive."
+                    : "Cannot copy or move directly into a read-only archive."
             )
             return
         }
@@ -1401,15 +1542,15 @@ struct ContentView: View {
         case .moveToOther:
             if !activeSelectedPane.selectedURLs().isEmpty { startTransfer(mode: .move) }
         case .newFolder:
-            guard !activeSelectedPane.isInsideArchive else { return }
+            guard !activeSelectedPane.isInsideArchive || activeSelectedPane.isInsideWritableZip else { return }
             promptNewFolderInActivePane()
         case .rename:
-            guard !activeSelectedPane.isInsideArchive else { return }
+            guard !activeSelectedPane.isInsideArchive || activeSelectedPane.isInsideWritableZip else { return }
             if let entry = activeSelectedPane.selectedEntry {
                 activeSelectedPane.startInlineRename(entry)
             }
         case .moveToTrash:
-            guard !activeSelectedPane.isInsideArchive else { return }
+            guard !activeSelectedPane.isInsideArchive || activeSelectedPane.isInsideWritableZip else { return }
             let targets = activeSelectedPane.entries.filter { activeSelectedPane.selectedIDs.contains($0.id) }
             if !targets.isEmpty { promptTrashInActivePane(targets) }
         case .openSelected:
@@ -1436,6 +1577,9 @@ struct ContentView: View {
             return
         }
         if pane.isInsideArchive {
+            if pane.isArchive(entry) {
+                Task { await pane.openNestedArchive(entry) }
+            }
             return
         }
         if entry.isDirectory {
@@ -1561,7 +1705,7 @@ struct ContentView: View {
     }
 
     private func promptNewFolderInActivePane() {
-        guard !activeSelectedPane.isInsideArchive else {
+        guard !activeSelectedPane.isInsideArchive || activeSelectedPane.isInsideWritableZip else {
             activeSelectedPane.errorMessage = "Archives are read-only."
             return
         }
@@ -1623,6 +1767,17 @@ struct ContentView: View {
         if responder is NSTextField { return true }
         return false
     }
+}
+
+private struct DiffFilePair: Identifiable {
+    let id = UUID()
+    let leftURL: URL
+    let rightURL: URL
+}
+
+private struct SplitCombineTarget: Identifiable {
+    let id = UUID()
+    let url: URL
 }
 
 private struct PendingTransfer: Identifiable {

@@ -16,6 +16,7 @@ struct FileListPaneView: View {
     var onGetInfo: ((FileEntry) -> Void)? = nil
     var onBatchRename: (([URL]) -> Void)? = nil
     var onCalculateFolderSizes: (([FileEntry]) -> Void)? = nil
+    var onSplitCombine: ((FileEntry) -> Void)? = nil
     var focusToken: Int = 0
     var onRequestTableFocus: (() -> Void)? = nil
     var tableViewBox: WeakViewBox? = nil
@@ -570,6 +571,21 @@ struct FileListPaneView: View {
             } label: {
                 Label("Extract Here", systemImage: "archivebox")
             }
+            if viewModel.isInsideWritableZip {
+                Divider()
+                if realEntries.count == 1, let single = realEntries.first {
+                    Button {
+                        viewModel.startInlineRename(single)
+                    } label: {
+                        Label("Rename", systemImage: "pencil")
+                    }
+                }
+                Button(role: .destructive) {
+                    Task { await viewModel.removeFromOpenArchive(realEntries) }
+                } label: {
+                    Label("Remove from Archive", systemImage: "trash")
+                }
+            }
         } else if realEntries.count == 1, let entry = realEntries.first {
             if entry.isDirectory {
                 Button {
@@ -680,6 +696,14 @@ struct FileListPaneView: View {
                 Task { await viewModel.compress(entry) }
             } label: {
                 Label("Compress \"\(entry.name)\"", systemImage: "archivebox")
+            }
+
+            if !entry.isDirectory {
+                Button {
+                    onSplitCombine?(entry)
+                } label: {
+                    Label("Split / Combine…", systemImage: "scissors")
+                }
             }
 
             Divider()

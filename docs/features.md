@@ -1,5 +1,13 @@
 # Built Features (Current)
 
+## Phase B & C — Recursive Sync, Text Diff, Writable `.zip` & Transfer Power Controls
+
+- **Recursive Compare & Sync (`⌘D`)**: Optional **Subfolders** traversal with glob **Exclude** patterns (`.git`, `.DS_Store`, `*.log`), per-row inclusion checkboxes, SHA-256 verification, and opt-in **Mirror (Delete Orphans)** with explicit Trash confirmation (`DirectoryCompareEngine`, `CompareSyncSheet`).
+- **Side-by-Side Text Diff (`⌘⌥D` / Compare `Diff` button)**: Aligned line-level diff viewer (`TextDiffEngine`, `FileDiffSheet`) using Swift `CollectionDifference`, synchronized scrolling, `Ignore Whitespace` / `Ignore Case` toggles, `⌥↑`/`⌥↓` diff navigation, and binary/size guards.
+- **Writable `.zip` & Nested Archives**: Atomic staged `.zip` `addEntries`, `createFolder`, `renameEntry`, and `removeEntries` via `ZIPFoundation` with Zip Slip protection and CRC verification; nested archive browsing via auto-cleaned disposable temp dirs (`ArchiveActor`, `PaneViewModel`).
+- **Transfer Power Controls**: Optional **Verify SHA-256 checksum after copy** (on-the-fly streaming hash), **Speed limit (MB/s)** throttling (`FileSystemActor.TransferOptions`), and **Queue transfers sequentially** FIFO mode (`OperationsQueue.enqueue`), all synced via iCloud Drive.
+- **File Split & Combine**: Context menu **Split / Combine…** (`FileSplitService`, `FileSplitCombineSheet`) splitting files into `.001`/`.002` parts with `.sha256` manifests and recombining with integrity verification.
+
 ## Phase A — Refreshed Icon & Total Commander Ergonomics (Pre-1.0)
 
 - **Refreshed Minimalist App Icon**: New cobalt → teal frosted dual-pane squircle (`Sources/DOpusMacOS/Resources/AppIcon.png` and `Resources/AppIcon.icns`) with transparent rounded margins and aligned Core Graphics fallback (`AppIcon.swift`).
