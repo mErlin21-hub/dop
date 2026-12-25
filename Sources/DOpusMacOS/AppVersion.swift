@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.8.0"
+    static let version   = "0.9.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,16 +17,14 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Power-User Polish, Packaging & iPad Parity:
-        • Show Hidden Files toggle (⌘⇧.) across menus, settings, and iCloud sync
-        • Native macOS Finder Tags: coloured dots in file list, optional Tags column, and single/multi-select Tag editing menu
-        • Native in-process Quick Look preview panel (Space) with live selection updates & built-in Text / Hex / Image File Viewer (F4)
-        • ⌘-Drop to move between panes (default drop remains Copy)
-        • Multi-line sequential command chaining and interactive {r:Prompt} dialog tokens in Button Bar shell commands
-        • Automated DMG packaging (make dmg), GitHub Release workflow, 10k-file performance test, and DOpusPad touch button bar + operations drawer
+        What's new in \(version) — Commander Power Features:
+        • Batch Multi-Rename (⇧F2 / Context Menu): [N]/[E]/[C]/[P] tokens, plain/regex Find & Replace, case transforms, live preview, conflict detection, two-phase cyclic swap, and Undo
+        • Compare & Sync Panes (⌘D / Toolbar): side-by-side comparison with optional SHA-256 verification, filters, Select Differences, and one-click Sync Left↔Right
+        • File & Folder Inspector / Get Info (⌘I): recursive folder sizes, symlink targets, extended attributes (xattr), live POSIX chmod editor, Finder tags, and CryptoKit SHA-256 / MD5 checksums with verify
+        • On-demand folder size calculation (⇧Space / Context Menu) directly in the sortable Size column
 
-        Previous (0.7.0):
-        • Streaming byte-level copy progress, pane/tab/keyboard fixes, ZIPFoundation archives with extraction UI, dual-mode Search, Git -z + toggle, en/de/es/fr localization, and Browse Network (⌘K) popover
+        Previous (0.8.0):
+        • Hidden files toggle (⌘⇧.), Finder tags, native QLPreviewPanel, Text/Hex/Image File Viewer (F4), ⌘-drop Move, command chaining, {r:Prompt}, make dmg, and DOpusPad parity
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).

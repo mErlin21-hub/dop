@@ -30,6 +30,7 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
     package let isParentNavigation: Bool
     package let tags: [String]
     package var gitStatus: GitStatus? = nil
+    package var calculatedFolderSize: Int64? = nil
 
     package var id: String { isParentNavigation ? Self.parentNavigationID : url.path }
     package var name: String { isParentNavigation ? ".." : url.lastPathComponent }
@@ -46,8 +47,18 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         return url.pathExtension.lowercased()
     }
 
+    package var effectiveSize: Int64 {
+        if isParentNavigation { return -2 }
+        if isDirectory { return calculatedFolderSize ?? -1 }
+        return size
+    }
+
     package var sizeText: String {
-        guard !isDirectory else { return "--" }
+        if isParentNavigation { return "--" }
+        if isDirectory {
+            guard let calculatedFolderSize else { return "--" }
+            return ByteCountFormatter.string(fromByteCount: calculatedFolderSize, countStyle: .file)
+        }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 

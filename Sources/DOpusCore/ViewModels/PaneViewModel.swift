@@ -162,7 +162,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         let keyStr: String
         switch first.keyPath {
         case \FileEntry.kindText:                   keyStr = "kind"
-        case \FileEntry.size:                       keyStr = "size"
+        case \FileEntry.size, \FileEntry.effectiveSize: keyStr = "size"
         case \FileEntry.sortableModificationDate:   keyStr = "modified"
         case \FileEntry.sortableCreationDate:       keyStr = "created"
         case \FileEntry.extensionText:              keyStr = "extension"
@@ -181,7 +181,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             ? .reverse : .forward
         switch key {
         case "kind":        return KeyPathComparator(\.kindText, order: order)
-        case "size":        return KeyPathComparator(\.size, order: order)
+        case "size":        return KeyPathComparator(\.effectiveSize, order: order)
         case "modified":    return KeyPathComparator(\.sortableModificationDate, order: order)
         case "created":     return KeyPathComparator(\.sortableCreationDate, order: order)
         case "extension":   return KeyPathComparator(\.extensionText, order: order)
@@ -707,6 +707,33 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
     /// Handle pane-level commands dispatched from the global key monitor.
     /// App-level commands (copy/move/newFolder/rename/trash) are handled in ContentView.
+    /// Asynchronously calculate recursive sizes for the provided folders (or all folders in view if empty).
+    package func calculateFolderSizes(for targets: [FileEntry]) async {
+        guard !isInsideArchive else { return }
+        let dirs: [FileEntry]
+        let requested = targets.filter { $0.isDirectory && !$0.isParentNavigation }
+        if requested.isEmpty {
+            dirs = displayedEntries.filter { $0.isDirectory && !$0.isParentNavigation }
+        } else {
+            dirs = requested
+        }
+        guard !dirs.isEmpty else { return }
+
+        let generation = loadGeneration
+        for dir in dirs {
+            guard generation == loadGeneration, !isInsideArchive else { return }
+            do {
+                let measured = try await FileInspectorService.folderSize(at: dir.url)
+                guard generation == loadGeneration, !isInsideArchive else { return }
+                if let idx = entries.firstIndex(where: { $0.id == dir.id }) {
+                    entries[idx].calculatedFolderSize = measured.bytes
+                }
+            } catch {
+                continue
+            }
+        }
+    }
+
     package func toggleShowHiddenFiles() {
         UserDefaults.standard.set(!showHiddenFiles, forKey: "settings.showHiddenFiles")
     }

@@ -1,5 +1,12 @@
 # Built Features (Current)
 
+## Commander Power Features (0.9.0)
+
+- **Batch Multi-Rename (`⇧F2` / Context Menu)**: Pattern tokens (`[N]`, `[E]`, `[C]`, `[P]`), plain/regex Find & Replace, prefix/suffix, extension override, case transforms, counter controls, live preview with conflict detection, two-phase swap-safe apply, and Undo (`BatchRenameEngine` / `BatchRenameSheet`).
+- **Compare & Sync Panes (`⌘D` / Toolbar)**: Side-by-side comparison (`Left Only`, `Right Only`, `Newer`, `Different`, `Identical`) with optional `CryptoKit` SHA-256 verification, filters, Select Differences in Panes, and one-click Sync Left↔Right (`DirectoryCompareEngine` / `CompareSyncSheet`).
+- **Get Info Inspector (`⌘I`)**: Full metadata, recursive folder sizes, symlink targets, extended attributes (`xattr`), live 3×3 POSIX `chmod` editor, interactive Finder tags, and streaming `CryptoKit` SHA-256 / MD5 checksums with hash verification (`FileInspectorService` / `FileInspectorSheet`).
+- **Folder Size Calculation (`⇧Space` / Context Menu)**: On-demand async folder sizes rendered and sortable directly inside the `Size` column (`FileEntry.effectiveSize`).
+
 ## Power-User Polish, Packaging & iPad Parity (0.8.0)
 
 - **Show Hidden Files (`⌘⇧.`)**: Toggle dotfiles from the View menu, **Settings → General**, or synced `settings.showHiddenFiles`.

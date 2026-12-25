@@ -32,6 +32,10 @@ struct ContentView: View {
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
     @State private var showNetworkBrowser = false
+    @State private var showCompareSheet = false
+    @State private var batchRenameURLs: [URL]?
+    @State private var lastBatchRenameRecord: BatchRenameRecord?
+    @State private var inspectingURL: URL?
     @State private var viewingEntry: FileEntry?
     @State private var tableFocusToken: Int = 0
     @State private var keyMonitor: Any?
@@ -197,6 +201,19 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenNetworkBrowser)) { _ in
             showNetworkBrowser = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusOpenCompare)) { _ in
+            showCompareSheet = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusOpenBatchRename)) { _ in
+            openBatchRenameForActivePane()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusOpenInspector)) { _ in
+            if let entry = activeSelectedPane.selectedEntry {
+                inspectingURL = entry.url
+            } else if !activeSelectedPane.isInsideArchive {
+                inspectingURL = activeSelectedPane.currentURL
+            }
+        }
         .onChange(of: opsQueue.isEmpty) { _, isEmpty in
             if isEmpty { drawerExpanded = false }
         }
@@ -223,6 +240,90 @@ struct ContentView: View {
                 onClose: { viewingEntry = nil },
                 onQuickLook: { QuickLookController.shared.toggle(urls: [entry.url]) }
             )
+        }
+        .sheet(isPresented: $showCompareSheet) {
+            CompareSyncSheet(
+                leftDir: leftTabs.active.currentURL,
+                rightDir: rightTabs.active.currentURL,
+                includeHidden: leftTabs.active.showHiddenFiles || rightTabs.active.showHiddenFiles,
+                onSelectDifferences: { leftIDs, rightIDs in
+                    leftTabs.active.selectedIDs = leftIDs
+                    rightTabs.active.selectedIDs = rightIDs
+                },
+                onSyncLeftToRight: { urls in
+                    guard !urls.isEmpty else { return }
+                    runTransfer(
+                        mode: .copy,
+                        sources: urls,
+                        destination: rightTabs.active.currentURL,
+                        policy: .overwrite,
+                        sourcePane: leftTabs.active,
+                        destinationPane: rightTabs.active
+                    )
+                },
+                onSyncRightToLeft: { urls in
+                    guard !urls.isEmpty else { return }
+                    runTransfer(
+                        mode: .copy,
+                        sources: urls,
+                        destination: leftTabs.active.currentURL,
+                        policy: .overwrite,
+                        sourcePane: rightTabs.active,
+                        destinationPane: leftTabs.active
+                    )
+                },
+                onClose: { showCompareSheet = false }
+            )
+        }
+        .sheet(isPresented: Binding(
+            get: { batchRenameURLs != nil },
+            set: { if !$0 { batchRenameURLs = nil } }
+        )) {
+            if let urls = batchRenameURLs {
+                BatchRenameSheet(
+                    urls: urls,
+                    lastRecord: lastBatchRenameRecord,
+                    onApply: { items in
+                        do {
+                            let record = try BatchRenameEngine.apply(items)
+                            lastBatchRenameRecord = record
+                            batchRenameURLs = nil
+                            let pane = activeSelectedPane
+                            Task { await pane.load() }
+                        } catch {
+                            activeSelectedPane.errorMessage = error.localizedDescription
+                        }
+                    },
+                    onUndoLast: {
+                        guard let record = lastBatchRenameRecord else { return }
+                        do {
+                            try BatchRenameEngine.undo(record)
+                            lastBatchRenameRecord = nil
+                            batchRenameURLs = nil
+                            let pane = activeSelectedPane
+                            Task { await pane.load() }
+                        } catch {
+                            activeSelectedPane.errorMessage = "Undo failed: \(error.localizedDescription)"
+                        }
+                    },
+                    onCancel: { batchRenameURLs = nil }
+                )
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { inspectingURL != nil },
+            set: { if !$0 { inspectingURL = nil } }
+        )) {
+            if let url = inspectingURL {
+                FileInspectorSheet(
+                    url: url,
+                    onMetadataChanged: {
+                        let pane = activeSelectedPane
+                        Task { await pane.load() }
+                    },
+                    onClose: { inspectingURL = nil }
+                )
+            }
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
@@ -270,6 +371,13 @@ struct ContentView: View {
                         }
                     )
                 }
+
+                Button {
+                    showCompareSheet = true
+                } label: {
+                    Image(systemName: "rectangle.on.rectangle.angled")
+                }
+                .help("Compare & Sync Panes (⌘D)")
 
                 Button {
                     toggleActivePane()
@@ -337,6 +445,16 @@ struct ContentView: View {
                 },
                 onViewFile: { entry in
                     viewingEntry = entry
+                },
+                onGetInfo: { entry in
+                    inspectingURL = entry.url
+                },
+                onBatchRename: { urls in
+                    batchRenameURLs = urls
+                },
+                onCalculateFolderSizes: { dirs in
+                    let pane = tabs.active
+                    Task { await pane.calculateFolderSizes(for: dirs) }
                 },
                 focusToken: tableFocusToken,
                 onRequestTableFocus: { focusActivePaneTable() },
@@ -915,6 +1033,20 @@ struct ContentView: View {
                 return nil
             }
 
+            // ⇧Space: calculate folder sizes for selected (or all) directories in active pane.
+            if event.keyCode == 49, mods == .shift {
+                let pane = activeSelectedPane
+                let selectedDirs = pane.displayedEntries.filter { $0.isDirectory && !$0.isParentNavigation && pane.selectedIDs.contains($0.id) }
+                Task { await pane.calculateFolderSizes(for: selectedDirs) }
+                return nil
+            }
+
+            // ⇧F2: open Batch Rename for active pane selection.
+            if event.keyCode == 120, mods == .shift {
+                openBatchRenameForActivePane()
+                return nil
+            }
+
             // Precedence: customized button bar slot → KeyBindingsStore → default button bar F-key.
             if ButtonBarStore.shared.isCustomizedSlot(for: event) {
                 if let buttonCmd = ButtonBarStore.shared.userCommand(for: event) {
@@ -1096,6 +1228,13 @@ struct ContentView: View {
             responses[token.raw] = field.stringValue
         }
         return responses
+    }
+
+    private func openBatchRenameForActivePane() {
+        guard !activeSelectedPane.isInsideArchive else { return }
+        let urls = activeSelectedPane.selectedURLs()
+        guard !urls.isEmpty else { return }
+        batchRenameURLs = urls
     }
 
     private func promptNewFolderInActivePane() {

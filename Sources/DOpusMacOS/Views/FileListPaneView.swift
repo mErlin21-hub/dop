@@ -13,6 +13,9 @@ struct FileListPaneView: View {
     var onExtractHere: ((URL, [ArchiveEntry]) -> Void)? = nil
     var onQuickLook: ((FileEntry) -> Void)? = nil
     var onViewFile: ((FileEntry) -> Void)? = nil
+    var onGetInfo: ((FileEntry) -> Void)? = nil
+    var onBatchRename: (([URL]) -> Void)? = nil
+    var onCalculateFolderSizes: (([FileEntry]) -> Void)? = nil
     var focusToken: Int = 0
     var onRequestTableFocus: (() -> Void)? = nil
     var tableViewBox: WeakViewBox? = nil
@@ -349,7 +352,7 @@ struct FileListPaneView: View {
                 .width(min: 96, ideal: 130)
                 .customizationID(TableColumnsStore.ColumnID.kind.rawValue)
 
-                TableColumn("Size", value: \.size) { entry in
+                TableColumn("Size", value: \.effectiveSize) { entry in
                     Text(entry.sizeText)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -563,6 +566,20 @@ struct FileListPaneView: View {
             }
 
             Button {
+                onGetInfo?(entry)
+            } label: {
+                Label("Get Info", systemImage: "info.circle")
+            }
+
+            if entry.isDirectory {
+                Button {
+                    onCalculateFolderSizes?([entry])
+                } label: {
+                    Label("Calculate Folder Size", systemImage: "sum")
+                }
+            }
+
+            Button {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
             } label: {
                 Label("Open in Finder", systemImage: "magnifyingglass")
@@ -639,6 +656,21 @@ struct FileListPaneView: View {
                 Label("Copy Path", systemImage: "link")
             }
         } else if realEntries.count > 1 {
+            Button {
+                onBatchRename?(realEntries.map(\.url))
+            } label: {
+                Label("Batch Rename…", systemImage: "pencil.line")
+            }
+
+            let dirs = realEntries.filter(\.isDirectory)
+            if !dirs.isEmpty {
+                Button {
+                    onCalculateFolderSizes?(dirs)
+                } label: {
+                    Label("Calculate Folder Sizes", systemImage: "sum")
+                }
+            }
+
             Menu("Tags") {
                 ForEach(FinderTagColor.allCases, id: \.rawValue) { tag in
                     let allTagged = realEntries.allSatisfy { $0.tags.contains(tag.rawValue) }

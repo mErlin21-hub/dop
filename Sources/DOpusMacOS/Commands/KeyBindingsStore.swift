@@ -52,6 +52,8 @@ final class KeyBindingsStore: ObservableObject {
                 17, // T
                 13, // W
                 40, // K (Browse Network)
+                2,  // D (Compare & Sync Panes)
+                34, // I (Get Info)
                 18, 19, 20, 21, 23, 22, 26, 28, 25 // 1–9
             ]
             if reservedCommandKeyCodes.contains(binding.keyCode) {

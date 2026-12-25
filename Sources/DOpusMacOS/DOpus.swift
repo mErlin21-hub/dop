@@ -44,6 +44,17 @@ struct DOpusApp: App {
             CommandGroup(before: .sidebar) {
                 SidebarToggleCommand()
                 HiddenFilesToggleCommand()
+                Button("Compare & Sync Panes…") {
+                    NotificationCenter.default.post(name: .dopusOpenCompare, object: nil)
+                }
+                .keyboardShortcut("d", modifiers: .command)
+                Button("Batch Rename…") {
+                    NotificationCenter.default.post(name: .dopusOpenBatchRename, object: nil)
+                }
+                Button("Get Info") {
+                    NotificationCenter.default.post(name: .dopusOpenInspector, object: nil)
+                }
+                .keyboardShortcut("i", modifiers: .command)
                 Button("Browse Network…") {
                     NotificationCenter.default.post(name: .dopusOpenNetworkBrowser, object: nil)
                 }
@@ -70,6 +81,9 @@ struct DOpusApp: App {
 
 extension Notification.Name {
     static let dopusOpenNetworkBrowser = Notification.Name("dopus.openNetworkBrowser")
+    static let dopusOpenCompare = Notification.Name("dopus.openCompare")
+    static let dopusOpenBatchRename = Notification.Name("dopus.openBatchRename")
+    static let dopusOpenInspector = Notification.Name("dopus.openInspector")
 }
 
 private struct SidebarToggleCommand: View {
