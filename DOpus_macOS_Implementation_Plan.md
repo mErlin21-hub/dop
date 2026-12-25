@@ -649,22 +649,22 @@ app (`DOpusPad`) toward parity. Track 5A can ship independently of 5B.
 #### Phase 5B — iOS/iPadOS parity (`DOpusPad`)
 Current state: adaptive dual-pane (iPad) / single-pane (iPhone) navigation with
 security-scoped folder access, tabs, favorites, search, command actions, archive
-support, Git status, file-type settings, and drag and drop. Remaining parity work:
-- [ ] Configurable command engine button bar (touch-friendly `ButtonBarView` equivalent)
+support, Git status, file-type settings, touch button bar, operations bar/sheet, and drag and drop. Remaining parity work:
+- [x] Configurable command engine button bar (touch-friendly `ButtonBarView` equivalent)
 - [x] Archive browse/extract/create (`ArchiveActor`)
 - [x] Content search (`SearchActor`)
 - [x] Git status indicators (`GitStatusActor`)
 - [x] File-type rules (`FileTypeMatcher`)
-- [ ] App Intents / Shortcuts surface on iOS
+- [x] App Intents / Shortcuts navigation surface on iOS
 - [x] Settings screens (favorites, shell variables, file types)
 - [x] Tab bar and favorites sidebar (adaptive)
-- [ ] Operations drawer
+- [x] Operations drawer
 - [x] Drag & drop between panes (iPad `NSItemProvider`)
 - [ ] Test coverage for iOS-specific view models and bridges
 
 #### Phase 5C — Quality (cross-cutting)
 - [x] Expand automated tests toward `CommandEngineActor` and `WatcherActor`
-- [ ] Performance validation on 10k+ file directories
+- [x] Performance validation on 10k+ file directories
 - [ ] Accessibility audit (VoiceOver) on both platforms
 
 ---

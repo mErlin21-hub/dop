@@ -113,18 +113,22 @@ struct PadFileManagerView: View {
     private let fileSystem = FileSystemActor()
 
     @StateObject private var favorites = FavoritesStore.shared
+    @StateObject private var opsQueue = OperationsQueue()
     @StateObject private var leftTabs: TabbedPane
     @StateObject private var rightTabs: TabbedPane
     @State private var activePane: PaneSide = .left
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @AppStorage("pad.showFavorites") private var showFavorites: Bool = true
+    @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicyRaw: String = ConflictPolicy.rename.rawValue
     @State private var showSearch = false
     @State private var showSettings = false
+    @State private var showOperationsSheet = false
     @State private var showNewFolderPrompt = false
     @State private var newFolderName = ""
     @State private var showRenamePrompt = false
     @State private var renameText = ""
     @State private var showTrashConfirm = false
+    @State private var buttonBarSlots: [[ButtonSlot]] = PadButtonBarStore.loadSlots()
 
     private enum PaneSide { case left, right }
 
@@ -203,11 +207,24 @@ struct PadFileManagerView: View {
             await leftTabs.active.load()
             await rightTabs.active.load()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusNavigateIntent)) { note in
+            guard let path = note.userInfo?["path"] as? String else { return }
+            let paneKey = note.userInfo?["pane"] as? String
+            let target = paneKey == "right" ? rightTabs : leftTabs
+            activePane = paneKey == "right" ? .right : .left
+            Task { await target.active.navigate(to: URL(fileURLWithPath: path)) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusCloudSettingsDidChange)) { _ in
+            buttonBarSlots = PadButtonBarStore.loadSlots()
+        }
         .sheet(isPresented: $showSearch) {
             PadSearchSheet(paneVM: activePaneVM)
         }
         .sheet(isPresented: $showSettings) {
             PadSettingsView(activePath: activePaneVM.currentURL.path)
+        }
+        .sheet(isPresented: $showOperationsSheet) {
+            PadOperationsSheet(queue: opsQueue)
         }
         .alert("New Folder", isPresented: $showNewFolderPrompt) {
             TextField("Folder name", text: $newFolderName)
@@ -246,25 +263,37 @@ struct PadFileManagerView: View {
     // MARK: - iPad: side-by-side panes
 
     private var dualPaneLayout: some View {
-        HStack(spacing: 0) {
-            if showFavorites {
-                FavoritesSidebarView(
-                    favorites: favorites.favorites,
-                    onSelectPath: { path in
-                        Task {
-                            await activePaneVM.navigate(to: URL(fileURLWithPath: path))
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if showFavorites {
+                    FavoritesSidebarView(
+                        favorites: favorites.favorites,
+                        onSelectPath: { path in
+                            Task {
+                                await activePaneVM.navigate(to: URL(fileURLWithPath: path))
+                            }
+                        },
+                        onRemoveFavorite: { id in
+                            favorites.remove(id: id)
                         }
-                    },
-                    onRemoveFavorite: { id in
-                        favorites.remove(id: id)
-                    }
-                )
+                    )
+                    Divider()
+                }
+
+                paneColumn(tabbed: leftTabs, side: .left)
                 Divider()
+                paneColumn(tabbed: rightTabs, side: .right)
             }
 
-            paneColumn(tabbed: leftTabs, side: .left)
             Divider()
-            paneColumn(tabbed: rightTabs, side: .right)
+            PadButtonBarView(slots: buttonBarSlots, onCommand: handlePadCommand)
+
+            if !opsQueue.isEmpty {
+                Divider()
+                PadOperationsBar(queue: opsQueue) {
+                    showOperationsSheet = true
+                }
+            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
@@ -318,35 +347,159 @@ struct PadFileManagerView: View {
     // MARK: - iPhone: single NavigationStack pane
 
     private var singlePaneLayout: some View {
-        paneColumn(tabbed: leftTabs, side: .left)
+        VStack(spacing: 0) {
+            paneColumn(tabbed: leftTabs, side: .left)
+            Divider()
+            PadButtonBarView(slots: buttonBarSlots, onCommand: handlePadCommand)
+            if !opsQueue.isEmpty {
+                Divider()
+                PadOperationsBar(queue: opsQueue) {
+                    showOperationsSheet = true
+                }
+            }
+        }
     }
 
     private var activePaneVM: PaneViewModel {
         activePane == .left ? leftTabs.active : rightTabs.active
     }
 
+    private var resolvedConflictPolicy: ConflictPolicy {
+        let configured = ConflictPolicy(rawValue: defaultConflictPolicyRaw) ?? .rename
+        return configured == .ask ? .rename : configured
+    }
+
+    private func handlePadCommand(_ command: UserCommand) {
+        switch command {
+        case .pane(let paneCmd):
+            switch paneCmd {
+            case .copyToOther:
+                let src = activePane == .left ? leftTabs.active : rightTabs.active
+                let dst = activePane == .left ? rightTabs.active : leftTabs.active
+                startTransfer(from: src, to: dst, move: false)
+            case .moveToOther:
+                let src = activePane == .left ? leftTabs.active : rightTabs.active
+                let dst = activePane == .left ? rightTabs.active : leftTabs.active
+                startTransfer(from: src, to: dst, move: true)
+            case .newFolder:
+                showNewFolderPrompt = true
+            case .rename:
+                if let entry = activePaneVM.selectedEntry {
+                    renameText = entry.name
+                    showRenamePrompt = true
+                }
+            case .moveToTrash:
+                if activePaneVM.selectedEntry != nil {
+                    showTrashConfirm = true
+                }
+            case .viewFile:
+                activePaneVM.openSelected()
+            default:
+                activePaneVM.dispatch(paneCmd)
+            }
+        case .navigate(let path):
+            Task { await activePaneVM.navigate(to: URL(fileURLWithPath: path)) }
+        case .shell:
+            break
+        }
+    }
+
     private func startTransfer(from src: PaneViewModel, to dst: PaneViewModel, move: Bool) {
         let sources = src.selectedURLs()
         guard !sources.isEmpty else { return }
         let destination = dst.currentURL
-        Task {
-            let stream = move
-                ? await fileSystem.moveItems(sources, to: destination, policy: .ask)
-                : await fileSystem.copyItems(sources, to: destination, policy: .ask)
-            for try await _ in stream { }
-            await src.load()
-            await dst.load()
+        let policy = resolvedConflictPolicy
+        let srcLabel = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
+
+        var op = FileOperation(kind: move ? .move : .copy, description: "\(srcLabel) → \(destination.lastPathComponent)")
+        op.state = .running
+        op.totalItems = sources.count
+        op.progress = 0.0
+        op.startedAt = Date()
+        opsQueue.add(op)
+        let opID = op.id
+
+        let task = Task {
+            do {
+                let stream = move
+                    ? await fileSystem.moveItems(sources, to: destination, policy: policy)
+                    : await fileSystem.copyItems(sources, to: destination, policy: policy)
+                for try await update in stream {
+                    opsQueue.update(id: opID) {
+                        $0.progress = update.fraction
+                        $0.currentItem = update.currentName
+                        $0.completedItems = update.completedItems
+                        $0.totalItems = update.totalItems
+                        $0.completedBytes = update.completedBytes
+                        $0.totalBytes = update.totalBytes
+                    }
+                }
+                await src.load()
+                if dst !== src { await dst.load() }
+                opsQueue.update(id: opID) {
+                    $0.progress = 1.0
+                    $0.state = .completed
+                    $0.completedAt = Date()
+                }
+            } catch is CancellationError {
+                opsQueue.update(id: opID) {
+                    $0.state = .cancelled
+                    $0.completedAt = Date()
+                }
+            } catch {
+                opsQueue.update(id: opID) {
+                    $0.state = .failed(error.localizedDescription)
+                    $0.completedAt = Date()
+                }
+            }
         }
+        opsQueue.register(id: opID, task: task)
     }
 
     private func handleDroppedURLs(_ urls: [URL], into destination: URL) {
         guard !urls.isEmpty else { return }
-        Task {
-            let stream = await fileSystem.copyItems(urls, to: destination, policy: .ask)
-            for try await _ in stream { }
-            await leftTabs.active.load()
-            await rightTabs.active.load()
+        let policy = resolvedConflictPolicy
+        var op = FileOperation(kind: .copy, description: "\(urls.count) dropped → \(destination.lastPathComponent)")
+        op.state = .running
+        op.totalItems = urls.count
+        op.progress = 0.0
+        op.startedAt = Date()
+        opsQueue.add(op)
+        let opID = op.id
+
+        let task = Task {
+            do {
+                let stream = await fileSystem.copyItems(urls, to: destination, policy: policy)
+                for try await update in stream {
+                    opsQueue.update(id: opID) {
+                        $0.progress = update.fraction
+                        $0.currentItem = update.currentName
+                        $0.completedItems = update.completedItems
+                        $0.totalItems = update.totalItems
+                        $0.completedBytes = update.completedBytes
+                        $0.totalBytes = update.totalBytes
+                    }
+                }
+                await leftTabs.active.load()
+                await rightTabs.active.load()
+                opsQueue.update(id: opID) {
+                    $0.progress = 1.0
+                    $0.state = .completed
+                    $0.completedAt = Date()
+                }
+            } catch is CancellationError {
+                opsQueue.update(id: opID) {
+                    $0.state = .cancelled
+                    $0.completedAt = Date()
+                }
+            } catch {
+                opsQueue.update(id: opID) {
+                    $0.state = .failed(error.localizedDescription)
+                    $0.completedAt = Date()
+                }
+            }
         }
+        opsQueue.register(id: opID, task: task)
     }
 
     @ViewBuilder
@@ -366,6 +519,151 @@ struct PadFileManagerView: View {
                     handleDroppedURLs(urls, into: destination)
                 }
             )
+        }
+    }
+}
+
+private enum PadButtonBarStore {
+    static func loadSlots() -> [[ButtonSlot]] {
+        if let data = UserDefaults.standard.data(forKey: "settings.buttonBarSlots"),
+           let loaded = try? JSONDecoder().decode([[ButtonSlot]].self, from: data),
+           !loaded.isEmpty {
+            return loaded
+        }
+        return ButtonBarDefaults.slots()
+    }
+}
+
+private struct PadButtonBarView: View {
+    let slots: [[ButtonSlot]]
+    let onCommand: (UserCommand) -> Void
+
+    private var touchSlots: [ButtonSlot] {
+        slots.flatMap { $0 }.filter { slot in
+            switch slot.kind {
+            case .pane, .navigate:
+                return slot.hasAction
+            case .none, .shell:
+                return false
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(touchSlots) { slot in
+                    Button {
+                        if let cmd = slot.userCommand {
+                            onCommand(cmd)
+                        }
+                    } label: {
+                        Text(slot.label)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(Color(UIColor.secondarySystemBackground))
+    }
+}
+
+private struct PadOperationsBar: View {
+    @ObservedObject var queue: OperationsQueue
+    let onOpenSheet: () -> Void
+
+    var body: some View {
+        if let op = queue.firstRunning ?? queue.operations.last {
+            HStack(spacing: 8) {
+                Button(action: onOpenSheet) {
+                    HStack(spacing: 8) {
+                        Image(systemName: op.kind.icon)
+                            .font(.caption)
+                        Text(op.currentItem.isEmpty ? op.description : op.currentItem)
+                            .font(.caption)
+                            .lineLimit(1)
+                        if case .running = op.state, let frac = op.progress {
+                            ProgressView(value: frac)
+                                .frame(width: 80)
+                            Text("\(Int(frac * 100))%")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                if !op.state.isTerminal {
+                    Button("Cancel") {
+                        queue.cancel(id: op.id)
+                    }
+                    .font(.caption)
+                } else {
+                    Button("Clear") {
+                        queue.dismissDone()
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color(UIColor.secondarySystemBackground))
+        }
+    }
+}
+
+private struct PadOperationsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var queue: OperationsQueue
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(queue.operations) { op in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(op.kind.label)
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if !op.state.isTerminal {
+                                Button("Cancel") { queue.cancel(id: op.id) }
+                                    .font(.caption)
+                            } else {
+                                Button("Dismiss") { queue.dismiss(id: op.id) }
+                                    .font(.caption)
+                            }
+                        }
+                        Text(op.description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if case .running = op.state, let frac = op.progress {
+                            ProgressView(value: frac)
+                        }
+                        if case .failed(let msg) = op.state {
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .navigationTitle("Operations")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear Done") { queue.dismissDone() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

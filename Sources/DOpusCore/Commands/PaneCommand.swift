@@ -20,6 +20,7 @@ package enum PaneCommand: String, CaseIterable, Identifiable, Codable {
     case goForward
     case openSelected
     case quickLook
+    case viewFile
 
     package var id: String { rawValue }
 
@@ -38,6 +39,7 @@ package enum PaneCommand: String, CaseIterable, Identifiable, Codable {
         case .goForward:         return "Go Forward"
         case .openSelected:      return "Open Selected"
         case .quickLook:         return "Quick Look"
+        case .viewFile:          return "Inspect File"
         }
     }
 
@@ -47,7 +49,7 @@ package enum PaneCommand: String, CaseIterable, Identifiable, Codable {
             return "File Operations"
         case .selectAll, .invertSelection, .selectByExtension:
             return "Selection"
-        case .navigateUp, .goBack, .goForward, .openSelected, .quickLook:
+        case .navigateUp, .goBack, .goForward, .openSelected, .quickLook, .viewFile:
             return "Navigation"
         }
     }

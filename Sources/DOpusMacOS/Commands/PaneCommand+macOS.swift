@@ -20,6 +20,7 @@ extension PaneCommand {
         case .goForward:         return KeyBinding(keyCode: 30,  modifiers: cmd) // ⌘]
         case .openSelected:      return KeyBinding(keyCode: 36)                // ↩
         case .quickLook:         return KeyBinding(keyCode: 49)                // Space
+        case .viewFile:          return nil
         }
     }
 }

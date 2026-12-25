@@ -16,6 +16,7 @@ final class TableColumnsStore: ObservableObject {
         case created
         case ext = "extension"
         case permissions
+        case tags
         case drag
 
         var id: String { rawValue }
@@ -30,6 +31,7 @@ final class TableColumnsStore: ObservableObject {
             case .created:     return "Created"
             case .ext:         return "Extension"
             case .permissions: return "Permissions"
+            case .tags:        return "Tags"
             case .drag:        return "Drag Handle"
             }
         }
@@ -38,7 +40,7 @@ final class TableColumnsStore: ObservableObject {
             switch self {
             case .name, .kind, .size, .modified, .git, .drag:
                 return true
-            case .created, .ext, .permissions:
+            case .created, .ext, .permissions, .tags:
                 return false
             }
         }
@@ -48,7 +50,7 @@ final class TableColumnsStore: ObservableObject {
         }
 
         static var toggleable: [ColumnID] {
-            [.kind, .size, .modified, .git, .created, .ext, .permissions, .drag]
+            [.kind, .size, .modified, .git, .created, .ext, .permissions, .tags, .drag]
         }
     }
 

@@ -56,6 +56,8 @@ This page is optimized for coding agents to reduce search time.
   - `FileEntryMetadataTests.swift`
   - `FileTypeMatcherTests.swift`
   - `GitStatusActorTests.swift`
+  - `HiddenFilesAndTagsTests.swift`
+  - `LargeDirectoryPerformanceTests.swift`
   - `NetworkURLHelperTests.swift`
   - `OperationsQueueTests.swift`
   - `ParameterExpanderTests.swift`

@@ -6,17 +6,31 @@ package struct ExpansionContext: Sendable {
     package let sourceDirectory: URL
     package let destinationDirectory: URL?
     package let variables: [String: String]
+    package let promptResponses: [String: String]
 
     package init(
         selectedEntries: [FileEntry] = [],
         sourceDirectory: URL,
         destinationDirectory: URL? = nil,
-        variables: [String: String] = [:]
+        variables: [String: String] = [:],
+        promptResponses: [String: String] = [:]
     ) {
         self.selectedEntries = selectedEntries
         self.sourceDirectory = sourceDirectory
         self.destinationDirectory = destinationDirectory
         self.variables = variables
+        self.promptResponses = promptResponses
+    }
+}
+
+/// Describes an interactive `{r}` / `{r:Prompt}` token discovered in a command template.
+package struct PromptToken: Equatable, Sendable {
+    package let raw: String
+    package let prompt: String
+
+    package init(raw: String, prompt: String) {
+        self.raw = raw
+        self.prompt = prompt
     }
 }
 
@@ -84,6 +98,47 @@ package struct ParameterExpander {
         }
 
         return output
+    }
+
+    /// Scan a template for unique `{r}` / `{r:Prompt}` tokens in order of first appearance.
+    /// Respects `{{` / `}}` escaping so escaped braces are ignored.
+    package static func promptTokens(in template: String) -> [PromptToken] {
+        var found: [PromptToken] = []
+        var seen = Set<String>()
+        var i = template.startIndex
+        while i < template.endIndex {
+            let ch = template[i]
+            let next = template.index(after: i)
+            if ch == "{" {
+                if next < template.endIndex && template[next] == "{" {
+                    i = template.index(after: next)
+                    continue
+                }
+                if let closeIdx = template[next...].firstIndex(of: "}") {
+                    let inside = String(template[next..<closeIdx])
+                    let raw = String(template[i...closeIdx])
+                    if let token = parseToken(raw: raw, inside: inside), token.name == "r" {
+                        if !seen.contains(raw) {
+                            seen.insert(raw)
+                            let label = token.argument.trimmingCharacters(in: .whitespacesAndNewlines)
+                            found.append(PromptToken(raw: raw, prompt: label.isEmpty ? "Enter value" : label))
+                        }
+                        i = template.index(after: closeIdx)
+                        continue
+                    }
+                }
+                i = next
+            } else if ch == "}" {
+                if next < template.endIndex && template[next] == "}" {
+                    i = template.index(after: next)
+                    continue
+                }
+                i = next
+            } else {
+                i = next
+            }
+        }
+        return found
     }
 
     /// Escape a string for safe inclusion inside POSIX double quotes.
@@ -177,6 +232,11 @@ package struct ParameterExpander {
 
         case "v":
             return context.variables[token.argument] ?? ""
+
+        case "r":
+            return context.promptResponses[token.raw]
+                ?? context.promptResponses[token.argument]
+                ?? ""
 
         default:
             return token.raw

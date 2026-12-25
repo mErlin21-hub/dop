@@ -11,6 +11,8 @@ struct FileListPaneView: View {
     var onOpenEntry: ((FileEntry) -> Void)? = nil
     var onExtractToOtherPane: ((URL, [ArchiveEntry]) -> Void)? = nil
     var onExtractHere: ((URL, [ArchiveEntry]) -> Void)? = nil
+    var onQuickLook: ((FileEntry) -> Void)? = nil
+    var onViewFile: ((FileEntry) -> Void)? = nil
     var focusToken: Int = 0
     var onRequestTableFocus: (() -> Void)? = nil
     var tableViewBox: WeakViewBox? = nil
@@ -325,6 +327,9 @@ struct FileListPaneView: View {
                                     .frame(width: 16, alignment: .center)
                                 Text(entry.name)
                                     .lineLimit(1)
+                                if !entry.tags.isEmpty {
+                                    TagDotsView(tags: entry.tags)
+                                }
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(accessibilityLabel(for: entry))
@@ -396,6 +401,23 @@ struct FileListPaneView: View {
                 }
                 .width(min: 88, ideal: 104)
                 .customizationID(TableColumnsStore.ColumnID.permissions.rawValue)
+                .defaultVisibility(.hidden)
+
+                TableColumn("Tags", value: \.tagsText) { entry in
+                    if entry.tags.isEmpty {
+                        Text("--")
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        HStack(spacing: 5) {
+                            TagDotsView(tags: entry.tags)
+                            Text(entry.tagsText)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .width(min: 80, ideal: 120)
+                .customizationID(TableColumnsStore.ColumnID.tags.rawValue)
                 .defaultVisibility(.hidden)
             }
             .contextMenu(forSelectionType: String.self) { selectedIDs in
@@ -533,12 +555,36 @@ struct FileListPaneView: View {
                 } label: {
                     Label("Quick Look", systemImage: "eye")
                 }
+                Button {
+                    onViewFile?(entry)
+                } label: {
+                    Label("Inspect (Text / Hex)", systemImage: "doc.text.magnifyingglass")
+                }
             }
 
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
             } label: {
                 Label("Open in Finder", systemImage: "magnifyingglass")
+            }
+
+            Menu("Tags") {
+                ForEach(FinderTagColor.allCases, id: \.rawValue) { tag in
+                    Button {
+                        Task { await viewModel.toggleTag(tag.rawValue, on: [entry]) }
+                    } label: {
+                        Label(
+                            tag.rawValue,
+                            systemImage: entry.tags.contains(tag.rawValue) ? "checkmark.circle.fill" : "circle.fill"
+                        )
+                    }
+                }
+                if !entry.tags.isEmpty {
+                    Divider()
+                    Button("Clear Tags") {
+                        Task { await viewModel.clearTags(on: [entry]) }
+                    }
+                }
             }
 
             Divider()
@@ -593,6 +639,24 @@ struct FileListPaneView: View {
                 Label("Copy Path", systemImage: "link")
             }
         } else if realEntries.count > 1 {
+            Menu("Tags") {
+                ForEach(FinderTagColor.allCases, id: \.rawValue) { tag in
+                    let allTagged = realEntries.allSatisfy { $0.tags.contains(tag.rawValue) }
+                    Button {
+                        Task { await viewModel.toggleTag(tag.rawValue, on: realEntries) }
+                    } label: {
+                        Label(
+                            tag.rawValue,
+                            systemImage: allTagged ? "checkmark.circle.fill" : "circle.fill"
+                        )
+                    }
+                }
+                Divider()
+                Button("Clear Tags") {
+                    Task { await viewModel.clearTags(on: realEntries) }
+                }
+            }
+
             Button {
                 moveToTrash(realEntries)
             } label: {
@@ -700,7 +764,11 @@ struct FileListPaneView: View {
     }
 
     private func quickLook(_ entry: FileEntry) {
-        viewModel.quickLook(entry)
+        if let onQuickLook {
+            onQuickLook(entry)
+        } else {
+            viewModel.quickLook(entry)
+        }
     }
 
     private func moveToTrash(_ entries: [FileEntry]) {
@@ -927,5 +995,48 @@ private struct CompletionRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(isSelected ? Color.accentColor.opacity(0.3) : Color.clear)
+    }
+}
+
+// MARK: - Finder Tags helpers
+
+enum FinderTagColor: String, CaseIterable {
+    case red = "Red"
+    case orange = "Orange"
+    case yellow = "Yellow"
+    case green = "Green"
+    case blue = "Blue"
+    case purple = "Purple"
+    case gray = "Gray"
+
+    var color: Color {
+        switch self {
+        case .red:    return .red
+        case .orange: return .orange
+        case .yellow: return .yellow
+        case .green:  return .green
+        case .blue:   return .blue
+        case .purple: return .purple
+        case .gray:   return .gray
+        }
+    }
+
+    static func color(forTagName name: String) -> Color {
+        FinderTagColor(rawValue: name)?.color ?? .secondary
+    }
+}
+
+private struct TagDotsView: View {
+    let tags: [String]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(tags.prefix(3)), id: \.self) { tag in
+                Circle()
+                    .fill(FinderTagColor.color(forTagName: tag))
+                    .frame(width: 6.5, height: 6.5)
+                    .accessibilityLabel(tag)
+            }
+        }
     }
 }

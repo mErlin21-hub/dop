@@ -156,4 +156,23 @@ final class ParameterExpanderTests: XCTestCase {
             "\"a\\\"\\$b.txt\""
         )
     }
+
+    func testPromptTokensExtractionAndExpansion() throws {
+        let template = "echo {{r:ignored}} {r} {r:Target Name} {r:Target Name}"
+        let tokens = ParameterExpander.promptTokens(in: template)
+        XCTAssertEqual(tokens, [
+            PromptToken(raw: "{r}", prompt: "Enter value"),
+            PromptToken(raw: "{r:Target Name}", prompt: "Target Name")
+        ])
+
+        let ctx = ExpansionContext(
+            sourceDirectory: URL(fileURLWithPath: "/tmp"),
+            promptResponses: [
+                "{r}": "first",
+                "{r:Target Name}": "report"
+            ]
+        )
+        let expanded = try ParameterExpander.expand(template: template, context: ctx)
+        XCTAssertEqual(expanded, "echo {r:ignored} first report report")
+    }
 }

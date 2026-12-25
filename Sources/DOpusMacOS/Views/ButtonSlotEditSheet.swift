@@ -184,16 +184,23 @@ struct ButtonSlotEditSheet: View {
                 }
             }
 
-            // Shell template
+            // Shell template (supports multi-line chaining & {r:Prompt})
             if kind == .shell {
                 row(label: "Template") {
                     VStack(alignment: .leading, spacing: 6) {
-                        TextField(
-                            "e.g.  open -R {p}",
-                            text: $shellTemplate
-                        )
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
+                        TextEditor(text: $shellTemplate)
+                            .font(.system(.body, design: .monospaced))
+                            .frame(height: 68)
+                            .padding(4)
+                            .background(Color(NSColor.textBackgroundColor))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(Color.primary.opacity(0.18), lineWidth: 1)
+                            )
+                        Text("One command per line to chain commands sequentially.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         tokenReference
                     }
                 }
@@ -243,7 +250,7 @@ struct ButtonSlotEditSheet: View {
             ("{f}", "filename"), ("{F}", "all names"),
             ("{p}", "path"),     ("{P}", "all paths"),
             ("{s}", "source"),   ("{d}", "dest"),
-            ("{v:name}", "variable"),
+            ("{v:name}", "var"), ("{r:Prompt}", "ask"),
         ]
         return HStack(spacing: 12) {
             ForEach(tokens, id: \.0) { token, desc in

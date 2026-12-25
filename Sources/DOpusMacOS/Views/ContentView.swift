@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
     @State private var showNetworkBrowser = false
+    @State private var viewingEntry: FileEntry?
     @State private var tableFocusToken: Int = 0
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
@@ -206,9 +207,22 @@ struct ContentView: View {
         }
         .onChange(of: leftTabs.active.selectedIDs) { _, _ in
             leftTabs.active.logSelectionIfChanged(label: "left")
+            if activePane == .left {
+                QuickLookController.shared.updateSelectionIfVisible(urls: leftTabs.active.selectedURLs())
+            }
         }
         .onChange(of: rightTabs.active.selectedIDs) { _, _ in
             rightTabs.active.logSelectionIfChanged(label: "right")
+            if activePane == .right {
+                QuickLookController.shared.updateSelectionIfVisible(urls: rightTabs.active.selectedURLs())
+            }
+        }
+        .sheet(item: $viewingEntry) { entry in
+            FileViewerSheet(
+                entry: entry,
+                onClose: { viewingEntry = nil },
+                onQuickLook: { QuickLookController.shared.toggle(urls: [entry.url]) }
+            )
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
@@ -317,6 +331,12 @@ struct ContentView: View {
                     let parent = archiveURL.deletingLastPathComponent()
                     let pane = tabs.active
                     runArchiveExtraction(archiveURL: archiveURL, entries: entries, destination: parent, destinationPane: pane.isInsideArchive ? nil : pane)
+                },
+                onQuickLook: { entry in
+                    QuickLookController.shared.toggle(urls: [entry.url])
+                },
+                onViewFile: { entry in
+                    viewingEntry = entry
                 },
                 focusToken: tableFocusToken,
                 onRequestTableFocus: { focusActivePaneTable() },
@@ -698,6 +718,7 @@ struct ContentView: View {
         }
         guard !fileProviders.isEmpty else { return false }
 
+        let transferMode: TransferMode = NSEvent.modifierFlags.contains(.command) ? .move : .copy
         activePane = destinationPane
 
         Task {
@@ -707,7 +728,7 @@ struct ContentView: View {
                     urls.append(url)
                 }
             }
-            await runDropTransfer(urls: urls, destinationPane: destinationPane)
+            await runDropTransfer(urls: urls, destinationPane: destinationPane, mode: transferMode)
         }
         return true
     }
@@ -725,17 +746,18 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func runDropTransfer(urls: [URL], destinationPane: PaneSide) async {
+    private func runDropTransfer(urls: [URL], destinationPane: PaneSide, mode: TransferMode = .copy) async {
         let uniqueURLs = Array(Set(urls.map { $0.standardizedFileURL }))
         guard !uniqueURLs.isEmpty else { return }
 
         progress = nil
 
         let dstPane = destinationPane == .left ? leftTabs.active : rightTabs.active
+        let srcPane = destinationPane == .left ? rightTabs.active : leftTabs.active
         let destination = dstPane.currentURL
         if hasSameDirectoryConflict(sources: uniqueURLs, destination: destination) {
             recordTransferFailure(
-                mode: .copy,
+                mode: mode,
                 sources: uniqueURLs,
                 destination: destination,
                 message: "Source and destination are the same folder. Choose a different destination pane."
@@ -747,7 +769,7 @@ struct ContentView: View {
         let conflicts = conflictURLs.count
 
         await DebugEventLogger.shared.log(
-            category: "copy",
+            category: mode.rawValue,
             action: "drop-start",
             payload: [
                 "count": String(uniqueURLs.count),
@@ -758,16 +780,17 @@ struct ContentView: View {
         )
 
         if selectedConflictPolicy == .ask && conflicts > 0 {
-            pendingTransfer = PendingTransfer(mode: .copy, sources: uniqueURLs, destination: destination, conflicts: conflicts)
+            pendingTransfer = PendingTransfer(mode: mode, sources: uniqueURLs, destination: destination, conflicts: conflicts)
             showConflictResolver = true
             return
         }
 
         runTransfer(
-            mode: .copy,
+            mode: mode,
             sources: uniqueURLs,
             destination: destination,
             policy: selectedConflictPolicy,
+            sourcePane: mode == .move ? srcPane : dstPane,
             destinationPane: dstPane
         )
     }
@@ -941,6 +964,15 @@ struct ContentView: View {
             if !targets.isEmpty { promptTrashInActivePane(targets) }
         case .openSelected:
             if let entry = activeSelectedPane.selectedEntryForOpen { openEntry(entry, in: activeSelectedPane) }
+        case .quickLook:
+            let urls = activeSelectedPane.selectedURLs()
+            if !urls.isEmpty {
+                QuickLookController.shared.toggle(urls: urls)
+            }
+        case .viewFile:
+            if let entry = activeSelectedPane.selectedEntry, !entry.isDirectory {
+                viewingEntry = entry
+            }
         default:
             activeSelectedPane.dispatch(cmd)
         }
@@ -962,7 +994,7 @@ struct ContentView: View {
             case .archive:
                 Task { await pane.loadArchive(entry.url) }
             case .quickLook:
-                pane.quickLook(entry)
+                QuickLookController.shared.toggle(urls: [entry.url])
             case .runCommand(let template):
                 handleShellCommand(template: template, label: rule.name, openInTerminal: false, overrideEntries: [entry])
             case .openWith(let bundleID):
@@ -996,11 +1028,16 @@ struct ContentView: View {
         let selectedEntries = overrideEntries ?? Array(src.entries.filter { src.selectedIDs.contains($0.id) })
         let operationLabel = label.isEmpty ? template : label
 
+        guard let promptResponses = collectPromptResponses(for: template, label: operationLabel) else {
+            return
+        }
+
         let context = CommandContext(
             selectedEntries: selectedEntries,
             sourceDirectory: src.currentURL,
             destinationDirectory: dst.currentURL,
-            variables: shellVars.variables
+            variables: shellVars.variables,
+            promptResponses: promptResponses
         )
 
         var pending = FileOperation(kind: .shell(operationLabel), description: template)
@@ -1038,6 +1075,28 @@ struct ContentView: View {
     }
 
     // MARK: - Modal helpers for keyboard-triggered file operations
+
+    private func collectPromptResponses(for template: String, label: String) -> [String: String]? {
+        let tokens = ParameterExpander.promptTokens(in: template)
+        guard !tokens.isEmpty else { return [:] }
+        var responses: [String: String] = [:]
+        for token in tokens {
+            let alert = NSAlert()
+            alert.messageText = label
+            alert.informativeText = token.prompt
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else {
+                return nil
+            }
+            responses[token.raw] = field.stringValue
+        }
+        return responses
+    }
 
     private func promptNewFolderInActivePane() {
         let alert = NSAlert()

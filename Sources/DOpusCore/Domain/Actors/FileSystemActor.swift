@@ -36,8 +36,8 @@ package actor FileSystemActor {
     package init() {}
     private let fileManager = FileManager.default
 
-    package func listDirectory(_ url: URL) async throws -> [FileEntry] {
-        let keys: Set<URLResourceKey> = [
+    package func listDirectory(_ url: URL, includeHidden: Bool = false) async throws -> [FileEntry] {
+        var keys: Set<URLResourceKey> = [
             .isDirectoryKey,
             .isSymbolicLinkKey,
             .contentTypeKey,
@@ -45,10 +45,18 @@ package actor FileSystemActor {
             .contentModificationDateKey,
             .creationDateKey
         ]
+        #if os(macOS)
+        keys.insert(.tagNamesKey)
+        #endif
+
+        let options: FileManager.DirectoryEnumerationOptions = includeHidden
+            ? [.skipsPackageDescendants]
+            : [.skipsPackageDescendants, .skipsHiddenFiles]
+
         let urls = try fileManager.contentsOfDirectory(
             at: url,
             includingPropertiesForKeys: Array(keys),
-            options: [.skipsPackageDescendants, .skipsHiddenFiles]
+            options: options
         )
 
         var entries: [FileEntry] = []
@@ -65,6 +73,11 @@ package actor FileSystemActor {
                     isDir = true
                 }
             }
+            #if os(macOS)
+            let tags = values.tagNames ?? []
+            #else
+            let tags: [String] = []
+            #endif
             entries.append(
                 FileEntry(
                     url: fileURL,
@@ -73,7 +86,8 @@ package actor FileSystemActor {
                     modificationDate: values.contentModificationDate,
                     contentType: values.contentType ?? (isDir ? .folder : .data),
                     creationDate: values.creationDate,
-                    posixPermissions: perms
+                    posixPermissions: perms,
+                    tags: tags
                 )
             )
         }
@@ -146,6 +160,19 @@ package actor FileSystemActor {
 
     package func createDirectory(at url: URL) throws {
         try fileManager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
+    }
+
+    /// Replace Finder tags on a file or folder (macOS only).
+    package func setTags(_ tags: [String], on url: URL) throws {
+        #if os(macOS)
+        try (url as NSURL).setResourceValue(tags, forKey: .tagNamesKey)
+        #else
+        throw NSError(
+            domain: "DOpus",
+            code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "Finder tags are only supported on macOS."]
+        )
+        #endif
     }
 
     /// Returns path strings for tab-completion of `text`. Directories get a trailing "/".

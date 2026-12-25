@@ -9,6 +9,7 @@ import OSLog
 package struct SyncedSettings: Codable {
     package var showFavorites: Bool = true
     package var foldersFirst: Bool = true
+    package var showHiddenFiles: Bool = false
     package var showGitStatus: Bool = true
     package var showOperationLog: Bool = true
     package var showSystemStatusFooter: Bool = true
@@ -30,6 +31,7 @@ extension SyncedSettings {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         showFavorites                = try container.decodeIfPresent(Bool.self, forKey: .showFavorites) ?? true
         foldersFirst                 = try container.decodeIfPresent(Bool.self, forKey: .foldersFirst) ?? true
+        showHiddenFiles              = try container.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false
         showGitStatus                = try container.decodeIfPresent(Bool.self, forKey: .showGitStatus) ?? true
         showOperationLog             = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
         showSystemStatusFooter       = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
@@ -58,6 +60,7 @@ package extension SyncedSettings {
         return SyncedSettings(
             showFavorites:                ud.object(forKey: "settings.showFavorites")          as? Bool   ?? true,
             foldersFirst:                 ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
+            showHiddenFiles:              ud.object(forKey: "settings.showHiddenFiles")        as? Bool   ?? false,
             showGitStatus:                ud.object(forKey: "settings.showGitStatus")          as? Bool   ?? true,
             showOperationLog:             ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
             showSystemStatusFooter:       ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
@@ -79,6 +82,7 @@ package extension SyncedSettings {
     func applyToDefaults(_ ud: UserDefaults = .standard) {
         ud.set(showFavorites,          forKey: "settings.showFavorites")
         ud.set(foldersFirst,           forKey: "settings.foldersFirst")
+        ud.set(showHiddenFiles,        forKey: "settings.showHiddenFiles")
         ud.set(showGitStatus,          forKey: "settings.showGitStatus")
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
         ud.set(showSystemStatusFooter, forKey: "settings.showSystemStatusFooter")

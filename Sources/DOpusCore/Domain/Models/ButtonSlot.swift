@@ -98,6 +98,7 @@ package enum ButtonBarDefaults {
 
         grid[0][1] = pane("Rename", .rename, color: "#2563EB")
         grid[0][2] = pane("View", .quickLook, color: "#0891B2")
+        grid[0][3] = pane("Inspect", .viewFile, color: "#0284C7")
         grid[0][4] = pane("Copy", .copyToOther, color: "#16A34A")
         grid[0][5] = pane("Move", .moveToOther, color: "#D97706")
         grid[0][6] = pane("New Dir", .newFolder, color: "#0F766E")

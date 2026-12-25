@@ -34,10 +34,10 @@ The app uses hardened runtime with these settings:
 
 ### Notarization Process
 
-#### 1. Build and Sign
+#### 1. Build, Sign & Package DMG
 ```bash
 make clean-distribution
-make bundle
+make dmg
 make sign SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 ```
 
@@ -113,7 +113,7 @@ Create a cask formula:
 
 ```ruby
 cask "dopus" do
-  version "0.7.0"
+  version "0.8.0"
   sha256 "abc123..."
   
   url "https://github.com/rvandlik21/dop/releases/download/v#{version}/DOpus.dmg"

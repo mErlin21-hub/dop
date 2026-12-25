@@ -170,8 +170,10 @@ private struct GettingStartedSection: View {
             HelpBullet(text: "Drag files between panes or from Finder — drops are always a copy operation.")
 
             HelpH2(text: "Quick tips")
-            HelpBullet(text: "Press Space to Quick Look the selected item without leaving the app.")
-            HelpBullet(text: "Right-click any row for a full context menu (rename, compress, duplicate, copy path, …).")
+            HelpBullet(text: "Press Space to toggle the native Quick Look preview panel (updates as you select files).")
+            HelpBullet(text: "Press F4 (or right-click → Inspect) to open the built-in Text / Hex / Image file viewer.")
+            HelpBullet(text: "Press ⌘⇧. to toggle hidden files (dotfiles).")
+            HelpBullet(text: "Right-click any row for a full context menu (rename, tags, compress, duplicate, copy path, …).")
             HelpBullet(text: "Open ⌘, Settings to customise conflict policies, appearance, and keyboard shortcuts.")
         }
     }
@@ -369,6 +371,7 @@ private struct TransfersSection: View {
 
             HelpH2(text: "Drag & Drop")
             HelpBullet(text: "Drag rows from either pane (or from Finder) and drop onto a pane to copy there.")
+            HelpBullet(text: "Hold ⌘ while dropping to move instead of copying.")
             HelpBullet(text: "Dragging out to Finder is also supported.")
 
             HelpH2(text: "Conflict policies")

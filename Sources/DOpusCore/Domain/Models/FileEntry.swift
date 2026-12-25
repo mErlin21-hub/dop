@@ -28,6 +28,7 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
     package let posixPermissions: Int?
     package let contentType: UTType
     package let isParentNavigation: Bool
+    package let tags: [String]
     package var gitStatus: GitStatus? = nil
 
     package var id: String { isParentNavigation ? Self.parentNavigationID : url.path }
@@ -48,6 +49,10 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
     package var sizeText: String {
         guard !isDirectory else { return "--" }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+    }
+
+    package var tagsText: String {
+        tags.joined(separator: ", ")
     }
 
     package var modifiedText: String {
@@ -82,7 +87,8 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         contentType: UTType = .data,
         isParentNavigation: Bool = false,
         creationDate: Date? = nil,
-        posixPermissions: Int? = nil
+        posixPermissions: Int? = nil,
+        tags: [String] = []
     ) {
         self.url = url
         self.isDirectory = isDirectory
@@ -92,6 +98,7 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
         self.posixPermissions = posixPermissions
         self.contentType = contentType
         self.isParentNavigation = isParentNavigation
+        self.tags = tags
     }
 
     package static func parentEntry(for parentURL: URL) -> FileEntry {

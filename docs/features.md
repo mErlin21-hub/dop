@@ -1,5 +1,16 @@
 # Built Features (Current)
 
+## Power-User Polish, Packaging & iPad Parity (0.8.0)
+
+- **Show Hidden Files (`⌘⇧.`)**: Toggle dotfiles from the View menu, **Settings → General**, or synced `settings.showHiddenFiles`.
+- **macOS Finder Tags**: Displays coloured tag dots next to filenames, adds an optional hidden-by-default **Tags** column, and adds a single/multi-select **Tags** submenu in the context menu (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Gray`, `Clear Tags`).
+- **Native Quick Look Panel (`Space`) & Built-in File Viewer (`F4`)**: `QuickLookController` wraps in-process `QLPreviewPanel` with live multi-selection updates; `FileViewerSheet` provides **Text** (up to 2 MB), **Hex** (up to 256 KB), and **Image** previews.
+- **Modifier Drop**: Holding **`⌘`** while dropping moves files instead of copying.
+- **Command Chaining & Interactive Prompts**: Multi-line `TextEditor` in Button Bar edit sheet runs commands sequentially (stopping on first failure), and `{r}` / `{r:Prompt}` prompts the user before running.
+- **Release Packaging**: `make dmg` builds a compressed `UDZO` disk image staged with `/Applications`; `.github/workflows/release.yml` publishes DMGs automatically on `v*` tags.
+- **DOpusPad Parity**: Touch-friendly horizontal button bar (`PadButtonBarView`), live transfer progress bar + operations sheet (`PadOperationsBar` / `PadOperationsSheet`), safe conflict policy fallback, and live `dopusNavigateIntent` handling.
+- **Performance Validation**: Added `LargeDirectoryPerformanceTests` verifying 10,000-file directory listings complete well within budget.
+
 ## Reliability, Archives, Search & Localization (0.7.0)
 
 - **Streaming Byte-Level Transfers**: `FileSystemActor` performs 1 MB chunked streaming copies off the actor executor with `copyfile` metadata preservation, atomic overwrite staging, symlink & `EXDEV` cross-volume move handling, `Esc` cancellation, and live `MB / MB` + `%` progress in `CompactOperationStrip` and `OperationsDrawer`.

@@ -79,6 +79,7 @@ struct SettingsView: View {
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.foldersFirst") private var foldersFirst = true
+    @AppStorage("settings.showHiddenFiles") private var showHiddenFiles = false
     @AppStorage("settings.showGitStatus") private var showGitStatus = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
@@ -149,6 +150,7 @@ struct SettingsView: View {
                 Toggle("Show system status footer", isOn: $showSystemStatusFooter)
                 Toggle("Show selected item summary", isOn: $showSelectedSummary)
                 Toggle("Show folders before files", isOn: $foldersFirst)
+                Toggle("Show hidden files (⌘⇧.)", isOn: $showHiddenFiles)
                 Toggle("Show Git status badges", isOn: $showGitStatus)
             }
             .formStyle(.grouped)

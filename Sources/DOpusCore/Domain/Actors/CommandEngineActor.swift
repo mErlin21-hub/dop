@@ -33,14 +33,70 @@ package actor CommandEngineActor {
             return op
 
         case .shell(let template, let label, let openInTerminal):
-            let expandedCmd = try ParameterExpander.expand(template: template, context: context.expansionContext)
-            logger.debug("expanded command: \(expandedCmd, privacy: .public)")
-            return try await executeShellCommand(
-                expandedCmd,
-                label: label,
-                workingDirectory: context.sourceDirectory,
-                openInTerminal: openInTerminal
+            let lines = template
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            guard !lines.isEmpty else {
+                var emptyOp = FileOperation(kind: .shell(label.isEmpty ? template : label), description: template)
+                let now = Date()
+                emptyOp.startedAt = now
+                emptyOp.completedAt = now
+                emptyOp.state = .completed
+                return emptyOp
+            }
+
+            let expansion = context.expansionContext
+            let expandedLines = try lines.map { try ParameterExpander.expand(template: $0, context: expansion) }
+
+            if openInTerminal {
+                let chained = expandedLines.joined(separator: " && ")
+                logger.debug("expanded terminal command: \(chained, privacy: .public)")
+                return try await executeShellCommand(
+                    chained,
+                    label: label,
+                    workingDirectory: context.sourceDirectory,
+                    openInTerminal: true
+                )
+            }
+
+            if expandedLines.count == 1 {
+                let expandedCmd = expandedLines[0]
+                logger.debug("expanded command: \(expandedCmd, privacy: .public)")
+                return try await executeShellCommand(
+                    expandedCmd,
+                    label: label,
+                    workingDirectory: context.sourceDirectory,
+                    openInTerminal: false
+                )
+            }
+
+            var chainedOp = FileOperation(
+                kind: .shell(label.isEmpty ? "Command Chain" : label),
+                description: expandedLines.joined(separator: " ; ")
             )
+            chainedOp.startedAt = Date()
+            var combinedOutput: [String] = []
+            for (idx, cmd) in expandedLines.enumerated() {
+                try Task.checkCancellation()
+                let stepOp = try await executeShellCommand(
+                    cmd,
+                    label: label,
+                    workingDirectory: context.sourceDirectory,
+                    openInTerminal: false
+                )
+                combinedOutput.append(contentsOf: stepOp.output)
+                if case .failed(let reason) = stepOp.state {
+                    chainedOp.output = combinedOutput
+                    chainedOp.completedAt = Date()
+                    chainedOp.state = .failed("Step \(idx + 1) failed (\(reason))")
+                    return chainedOp
+                }
+            }
+            chainedOp.output = combinedOutput
+            chainedOp.completedAt = Date()
+            chainedOp.state = .completed
+            return chainedOp
 
         case .navigate(let path):
             let expandedPath = (path as NSString).expandingTildeInPath
@@ -215,13 +271,17 @@ package struct CommandContext: Sendable {
     /// User-defined variables for expansion.
     package let variables: [String: String]
 
+    /// User-supplied responses for `{r}` / `{r:Prompt}` tokens.
+    package let promptResponses: [String: String]
+
     /// Create an ExpansionContext for parameter expansion.
     package var expansionContext: ExpansionContext {
         ExpansionContext(
             selectedEntries: selectedEntries,
             sourceDirectory: sourceDirectory,
             destinationDirectory: destinationDirectory,
-            variables: variables
+            variables: variables,
+            promptResponses: promptResponses
         )
     }
 
@@ -229,11 +289,13 @@ package struct CommandContext: Sendable {
         selectedEntries: [FileEntry] = [],
         sourceDirectory: URL,
         destinationDirectory: URL? = nil,
-        variables: [String: String] = [:]
+        variables: [String: String] = [:],
+        promptResponses: [String: String] = [:]
     ) {
         self.selectedEntries = selectedEntries
         self.sourceDirectory = sourceDirectory
         self.destinationDirectory = destinationDirectory
         self.variables = variables
+        self.promptResponses = promptResponses
     }
 }

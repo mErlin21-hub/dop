@@ -30,6 +30,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
     @Published private var foldersFirst: Bool
     @Published private var showGitStatus: Bool
+    @Published package var showHiddenFiles: Bool
     nonisolated(unsafe) private var defaultsObserver: (any NSObjectProtocol)?
 
     // Archive and search support
@@ -69,6 +70,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         self.paneLabel = paneLabel
         self.foldersFirst = UserDefaults.standard.object(forKey: "settings.foldersFirst") as? Bool ?? true
         self.showGitStatus = UserDefaults.standard.object(forKey: "settings.showGitStatus") as? Bool ?? true
+        self.showHiddenFiles = UserDefaults.standard.bool(forKey: "settings.showHiddenFiles")
 
         // Restore last visited path; fall back to initialPath if missing/deleted
         let savedPath = (restoreSavedPath && !paneLabel.isEmpty)
@@ -114,6 +116,13 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         if newFoldersFirst != foldersFirst {
             foldersFirst = newFoldersFirst
         }
+        let newShowHidden = UserDefaults.standard.bool(forKey: "settings.showHiddenFiles")
+        if newShowHidden != showHiddenFiles {
+            showHiddenFiles = newShowHidden
+            if !isInsideArchive {
+                Task { await self.load() }
+            }
+        }
         let newShowGitStatus = UserDefaults.standard.object(forKey: "settings.showGitStatus") as? Bool ?? true
         if newShowGitStatus != showGitStatus {
             showGitStatus = newShowGitStatus
@@ -158,6 +167,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         case \FileEntry.sortableCreationDate:       keyStr = "created"
         case \FileEntry.extensionText:              keyStr = "extension"
         case \FileEntry.permissionsText:            keyStr = "permissions"
+        case \FileEntry.tagsText:                   keyStr = "tags"
         default:                                    keyStr = "name"
         }
         UserDefaults.standard.set(keyStr, forKey: "pane.\(paneLabel).sortKey")
@@ -176,6 +186,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         case "created":     return KeyPathComparator(\.sortableCreationDate, order: order)
         case "extension":   return KeyPathComparator(\.extensionText, order: order)
         case "permissions": return KeyPathComparator(\.permissionsText, order: order)
+        case "tags":        return KeyPathComparator(\.tagsText, order: order)
         default:            return KeyPathComparator(\.name, order: order)
         }
     }
@@ -256,7 +267,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         )
 
         do {
-            let loaded = try await fileSystem.listDirectory(url)
+            let loaded = try await fileSystem.listDirectory(url, includeHidden: showHiddenFiles)
             guard generation == loadGeneration, !isInsideArchive else { return }
 
             entries = loaded
@@ -696,6 +707,61 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
     /// Handle pane-level commands dispatched from the global key monitor.
     /// App-level commands (copy/move/newFolder/rename/trash) are handled in ContentView.
+    package func toggleShowHiddenFiles() {
+        UserDefaults.standard.set(!showHiddenFiles, forKey: "settings.showHiddenFiles")
+    }
+
+    package func toggleTag(_ tag: String, on targets: [FileEntry]) async {
+        guard !isInsideArchive else {
+            errorMessage = "Archive is read-only. Extract files first."
+            return
+        }
+        let realTargets = targets.filter { !$0.isParentNavigation }
+        guard !realTargets.isEmpty else { return }
+
+        let allHaveTag = realTargets.allSatisfy { $0.tags.contains(tag) }
+        var firstError: Error?
+        for entry in realTargets {
+            var updated = entry.tags
+            if allHaveTag {
+                updated.removeAll { $0 == tag }
+            } else if !updated.contains(tag) {
+                updated.append(tag)
+            }
+            do {
+                try await fileSystem.setTags(updated, on: entry.url)
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        await load()
+        if let firstError {
+            errorMessage = "Tag update failed: \(firstError.localizedDescription)"
+        }
+    }
+
+    package func clearTags(on targets: [FileEntry]) async {
+        guard !isInsideArchive else {
+            errorMessage = "Archive is read-only. Extract files first."
+            return
+        }
+        let realTargets = targets.filter { !$0.isParentNavigation }
+        guard !realTargets.isEmpty else { return }
+
+        var firstError: Error?
+        for entry in realTargets {
+            do {
+                try await fileSystem.setTags([], on: entry.url)
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        await load()
+        if let firstError {
+            errorMessage = "Clear tags failed: \(firstError.localizedDescription)"
+        }
+    }
+
     package func dispatch(_ command: PaneCommand) {
         switch command {
         case .selectAll:         selectAll()
@@ -706,7 +772,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         case .goForward:         Task { await goForward() }
         case .openSelected:      openSelected()
         case .quickLook:         quickLookSelected()
-        case .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash:
+        case .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash, .viewFile:
             break   // handled by ContentView
         }
     }

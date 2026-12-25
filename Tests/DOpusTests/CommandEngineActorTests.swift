@@ -58,6 +58,30 @@ final class CommandEngineActorTests: XCTestCase {
             XCTFail("Expected navigate op to be marked completed, got \(navOp.state)")
         }
     }
+
+    func testMultiLineCommandChainingAndStopOnFailure() async throws {
+        let actor = CommandEngineActor()
+        let context = CommandContext(sourceDirectory: URL(fileURLWithPath: "/tmp"))
+
+        let okOp = try await actor.execute(
+            .shell(template: "# comment\nprintf 'one'\nprintf 'two'", label: "Chain OK", openInTerminal: false),
+            context: context
+        )
+        guard case .completed = okOp.state else {
+            return XCTFail("Expected chained op to complete, got \(okOp.state)")
+        }
+        XCTAssertEqual(okOp.output, ["one", "two"])
+
+        let failOp = try await actor.execute(
+            .shell(template: "printf 'before'\nexit 7\nprintf 'after'", label: "Chain Fail", openInTerminal: false),
+            context: context
+        )
+        guard case .failed(let message) = failOp.state else {
+            return XCTFail("Expected chained op to fail")
+        }
+        XCTAssertTrue(message.contains("Step 2"))
+        XCTAssertEqual(failOp.output, ["before"])
+    }
 }
 
 private extension PaneCommand {

@@ -43,6 +43,7 @@ struct DOpusApp: App {
             }
             CommandGroup(before: .sidebar) {
                 SidebarToggleCommand()
+                HiddenFilesToggleCommand()
                 Button("Browse Network…") {
                     NotificationCenter.default.post(name: .dopusOpenNetworkBrowser, object: nil)
                 }
@@ -79,5 +80,16 @@ private struct SidebarToggleCommand: View {
             withAnimation(.easeInOut(duration: 0.2)) { showFavorites.toggle() }
         }
         .keyboardShortcut("b", modifiers: .command)
+    }
+}
+
+private struct HiddenFilesToggleCommand: View {
+    @AppStorage("settings.showHiddenFiles") private var showHiddenFiles: Bool = false
+
+    var body: some View {
+        Button(showHiddenFiles ? "Hide Hidden Files" : "Show Hidden Files") {
+            showHiddenFiles.toggle()
+        }
+        .keyboardShortcut(".", modifiers: [.command, .shift])
     }
 }

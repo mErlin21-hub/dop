@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.7.0"
+    static let version   = "0.8.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,19 +17,16 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Reliability, Archives, Search & Localization:
-        • Streaming byte-level copy progress with atomic overwrite staging, symlink/EXDEV safety, and Esc cancellation
-        • Fixed tab reactivity, pane switching focus handoff, all 40 F1–F10 button bar shortcuts, and multi-window/modal event isolation
-        • Upgraded ArchiveActor to cross-platform ZIPFoundation with Zip Slip protection, selective extraction, and UI Extract to Other Pane / Extract Here actions
-        • Dual-mode Search UI (Spotlight Filename & streaming Content search) with live results, Cancel, and click-to-select navigation
-        • Top toolbar Browse Network button (⌘K) with Bonjour LAN discovery (SMB/AFP/WebDAV), mounted share management, and native NetFS Connect to Server
-        • Git status porcelain -z parsing, Settings toggle, single-pass ParameterExpander, iterative FileTypeMatcher glob, and full en/de/es/fr localization
+        What's new in \(version) — Power-User Polish, Packaging & iPad Parity:
+        • Show Hidden Files toggle (⌘⇧.) across menus, settings, and iCloud sync
+        • Native macOS Finder Tags: coloured dots in file list, optional Tags column, and single/multi-select Tag editing menu
+        • Native in-process Quick Look preview panel (Space) with live selection updates & built-in Text / Hex / Image File Viewer (F4)
+        • ⌘-Drop to move between panes (default drop remains Copy)
+        • Multi-line sequential command chaining and interactive {r:Prompt} dialog tokens in Button Bar shell commands
+        • Automated DMG packaging (make dmg), GitHub Release workflow, 10k-file performance test, and DOpusPad touch button bar + operations drawer
 
-        Previous (0.6.1):
-        • Fixed German app menu fallback, added persistent editable Table columns (Created, Extension, Permissions)
-
-        Previous (0.6.0):
-        • New bundled app icon, macOS visual refresh, pinned '..' parent row, full-row context menu with Delete Permanently, and zero compiler warnings
+        Previous (0.7.0):
+        • Streaming byte-level copy progress, pane/tab/keyboard fixes, ZIPFoundation archives with extraction UI, dual-mode Search, Git -z + toggle, en/de/es/fr localization, and Browse Network (⌘K) popover
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).

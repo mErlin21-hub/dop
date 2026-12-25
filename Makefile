@@ -6,12 +6,14 @@ BINARY_X86    = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arc
 DIST_DIR      ?= $(HOME)/Library/Caches/DOpus/Distribution
 APP_BUNDLE    = $(DIST_DIR)/DOpus.app
 APP_CONTENTS  = $(APP_BUNDLE)/Contents
+VERSION      := $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" scripts/Info.plist)
+DMG_PATH      = $(DIST_DIR)/DOpus-$(VERSION).dmg
 INSTALL_PATH  ?= /Applications/DOpus.app
 SIGN_IDENTITY ?=
 NOTARY_PROFILE ?= DOpus-notary
 NOTARY_ARCHIVE = $(DIST_DIR)/DOpus-notarization.zip
 
-.PHONY: bundle release debug test run clean clean-distribution install universal sign notarize verify-signature verify-gatekeeper
+.PHONY: bundle dmg release debug test run clean clean-distribution install universal sign notarize verify-signature verify-gatekeeper
 
 bundle: release
 	@echo "Building app bundle..."
@@ -52,6 +54,17 @@ install: bundle
 	@test ! -e "$(INSTALL_PATH)" || (echo "$(INSTALL_PATH) already exists; remove it explicitly before installing" && exit 1)
 	@cp -R $(APP_BUNDLE) "$(INSTALL_PATH)"
 	@echo "Installed at $(INSTALL_PATH)"
+
+dmg:
+	@if [ ! -d "$(APP_BUNDLE)" ]; then $(MAKE) bundle; fi
+	@echo "Creating DMG at $(DMG_PATH)..."
+	@rm -rf "$(DIST_DIR)/dmg-stage" "$(DMG_PATH)"
+	@mkdir -p "$(DIST_DIR)/dmg-stage"
+	@cp -R "$(APP_BUNDLE)" "$(DIST_DIR)/dmg-stage/"
+	@ln -s /Applications "$(DIST_DIR)/dmg-stage/Applications"
+	@hdiutil create -volname "DOpus $(VERSION)" -srcfolder "$(DIST_DIR)/dmg-stage" -ov -format UDZO "$(DMG_PATH)"
+	@rm -rf "$(DIST_DIR)/dmg-stage"
+	@echo "DMG created at $(DMG_PATH)"
 
 # Universal binary — works on both Apple Silicon and Intel Macs.
 universal:
