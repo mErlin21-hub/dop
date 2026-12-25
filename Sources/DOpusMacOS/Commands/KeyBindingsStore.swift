@@ -54,6 +54,7 @@ final class KeyBindingsStore: ObservableObject {
                 17, // T (new tab)
                 13, // W (close tab/window)
                 11, // B (Favorites sidebar)
+                38, // J (Directory Hotlist)
                 40, // K (Browse Network)
                 2,  // D (Compare & Sync Panes)
                 34, // I (Get Info)
@@ -68,6 +69,8 @@ final class KeyBindingsStore: ObservableObject {
         if mods == [.command, .shift] {
             let reservedCommandShiftKeyCodes: Set<UInt16> = [
                 47, // . (Show Hidden Files)
+                11, // B (Branch View)
+                37, // L (Command Bar)
                 15, // R (Batch Rename)
                 44  // / (Help)
             ]

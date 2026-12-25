@@ -43,6 +43,7 @@ This page is optimized for coding agents to reduce search time.
 - Tabs per pane: `TabbedPane.swift`
 - Operations queue: `OperationsQueue.swift`
 - Favorites: `FavoritesStore.swift`
+- Recent folders: `RecentFoldersStore.swift`
 - Shell variables: `CoreShellVariablesStore.swift`
 - File type rules: `CoreFileTypeRulesStore.swift`
 
@@ -56,6 +57,7 @@ This page is optimized for coding agents to reduce search time.
   - `DOpusTests.swift`
   - `ArchiveActorTests.swift`
   - `BatchRenameEngineTests.swift`
+  - `BranchViewAndHotlistTests.swift`
   - `ButtonBarDefaultsTests.swift`
   - `CommandEngineActorTests.swift`
   - `CoreFileTypeRulesStoreTests.swift`

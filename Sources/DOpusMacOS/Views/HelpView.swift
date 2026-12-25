@@ -439,7 +439,8 @@ private struct GettingStartedSection: View {
             HelpH2(text: "Core workflows")
             HelpBullet(text: "Transfers: F5 copies and F6 moves selected items to the other pane with streaming byte-level progress and Esc cancel.")
             HelpBullet(text: "Power tools: Batch Multi-Rename (⌘⇧R), Compare & Sync Panes (⌘D), Get Info Inspector (⌘I), and Folder Sizes (⇧Space).")
-            HelpBullet(text: "Archives, Search & Network: Browse/extract .zip/.tar/.7z archives, run Spotlight/content search (🔍), and mount network shares (⌘K).")
+            HelpBullet(text: "Archives, Search & Network: Browse/extract .zip/.tar/.7z archives, run Spotlight/content search (🔍) and Feed to Pane, flatten folders via Branch View (⌘⇧B), and mount network shares (⌘K).")
+            HelpBullet(text: "Quick jump & command line: Open Directory Hotlist (⌘J) or toggle the interactive bottom Command Bar (⌘⇧L).")
             HelpBullet(text: "Button bar: 4 rows × 10 customizable slots mapped to F1–F10, ⇧F1–F10, ⌥F1–F10, and ⌃F1–F10.")
             HelpBullet(text: "Automation & AI: Bundled dopus CLI, stdio MCP server (9 tools), Shortcuts App Intents, and AppleScript (DOpus.sdef).")
         }
@@ -491,6 +492,9 @@ private struct ShortcutsSection: View {
                 HelpKeyRow(label: "Close tab (or window if only one tab)", key: "⌘W")
                 HelpKeyRow(label: "Switch to tab 1–9", key: "⌘1–9")
                 HelpKeyRow(label: "Toggle Favorites sidebar", key: "⌘B")
+                HelpKeyRow(label: "Directory Hotlist quick jump", key: "⌘J")
+                HelpKeyRow(label: "Branch View (flatten subfolders)", key: "⌘⇧B")
+                HelpKeyRow(label: "Toggle interactive command bar", key: "⌘⇧L")
                 HelpKeyRow(label: "Show / hide hidden files (dotfiles)", key: "⌘⇧.")
                 HelpKeyRow(label: "Compare & Sync panes", key: "⌘D")
                 HelpKeyRow(label: "Get Info inspector", key: "⌘I")
@@ -508,7 +512,7 @@ private struct ShortcutsSection: View {
             HelpCallout(
                 icon: "info.circle",
                 tint: .accentColor,
-                text: "Precedence: customized Button Bar slots override default bindings, then Settings → Shortcuts, then default F-key slots. Tab, ⌘T, ⌘W, ⌘B, ⌘D, ⌘I, ⌘K, ⌘⇧R, ⌘⇧., ⌘,, ⌘⇧/, ⇧Space, Esc, and ⌘1–9 are reserved."
+                text: "Precedence: customized Button Bar slots override default bindings, then Settings → Shortcuts, then default F-key slots. Tab, ⌘T, ⌘W, ⌘B, ⌘J, ⌘K, ⌘D, ⌘I, ⌘⇧B, ⌘⇧L, ⌘⇧R, ⌘⇧., ⌘,, ⌘⇧/, ⇧Space, Esc, and ⌘1–9 are reserved."
             )
         }
     }
@@ -702,7 +706,8 @@ private struct ArchivesSearchNetworkSection: View {
             HelpBullet(text: "Click the magnifying glass icon next to Quick Filter to expand the search panel inside either pane.")
             HelpBullet(text: "Filename (Spotlight) mode uses macOS MDQuery for instant indexed filename searches.")
             HelpBullet(text: "Content mode runs a recursive literal or regex search (toggle Regex) with line numbers and surrounding context lines.")
-            HelpBullet(text: "Results stream live with a Cancel button and empty-match state. Click any result to navigate directly to that file and select it.")
+            HelpBullet(text: "Results stream live with a Cancel button and empty-match state. Click any result to navigate directly, or click Feed to Pane to load matches into the active pane for bulk copy, move, rename, or delete.")
+            HelpBullet(text: "Press ⌘⇧B to toggle Branch View, flattening files across nested subfolders with relative paths shown beside each filename. Press Esc or click Exit to return.")
 
             HelpH2(text: "Browse Network  (⌘K or toolbar)")
             HelpBullet(text: "Opens a popover showing mounted network shares (with quick navigate & Eject buttons).")

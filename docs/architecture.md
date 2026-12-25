@@ -30,6 +30,7 @@ DOpus is structured as a three-target SwiftPM package (`Package.swift`, Swift 6 
 - `Sources/DOpusCore/ViewModels/TabbedPane.swift` — per-pane tab management wrapping `PaneViewModel` instances
 - `Sources/DOpusCore/ViewModels/OperationsQueue.swift` — active/completed file and shell operation tracking
 - `Sources/DOpusCore/ViewModels/FavoritesStore.swift` — persisted favorite paths
+- `Sources/DOpusCore/ViewModels/RecentFoldersStore.swift` — MRU recently visited folders (max 20) for Directory Hotlist (`⌘J`)
 - `Sources/DOpusCore/ViewModels/CoreShellVariablesStore.swift` — persisted `{v:name}` shell variables (shared by macOS and iPadOS)
 - `Sources/DOpusCore/ViewModels/CoreFileTypeRulesStore.swift` — persisted file type rules
 
@@ -43,7 +44,7 @@ DOpus is structured as a three-target SwiftPM package (`Package.swift`, Swift 6 
 ## macOS Application (`Sources/DOpusMacOS`)
 
 - Entry point & metadata: `DOpus.swift`, `AppIcon.swift`, `AppVersion.swift`
-- Shell & views: `ContentView.swift`, `FileListPaneView.swift`, `TabBarView.swift`, `FavoritesSidebarView.swift`, `ButtonBarView.swift`, `ButtonSlotEditSheet.swift`, `CompactOperationStrip.swift`, `OperationsDrawer.swift`, `DriveStripView.swift`, `GitStatusView.swift`, `SearchUIView.swift`, `NetworkBrowserView.swift`, `BatchRenameSheet.swift`, `CompareSyncSheet.swift`, `FileInspectorSheet.swift`, `FileViewerSheet.swift`, `QuickLookController.swift`, `SettingsView.swift`, `HelpView.swift`
+- Shell & views: `ContentView.swift`, `FileListPaneView.swift`, `TabBarView.swift`, `FavoritesSidebarView.swift`, `DirectoryHotlistView.swift`, `CommandPromptBarView.swift`, `ButtonBarView.swift`, `ButtonSlotEditSheet.swift`, `CompactOperationStrip.swift`, `OperationsDrawer.swift`, `DriveStripView.swift`, `GitStatusView.swift`, `SearchUIView.swift`, `NetworkBrowserView.swift`, `BatchRenameSheet.swift`, `CompareSyncSheet.swift`, `FileInspectorSheet.swift`, `FileViewerSheet.swift`, `QuickLookController.swift`, `SettingsView.swift`, `HelpView.swift`
 - macOS view models & bindings: `ButtonBarStore.swift`, `TableColumnsStore.swift`, `FileIconService.swift`, `MenuBarStatusController.swift`, `NetworkBrowserViewModel.swift`, `SystemStatsViewModel.swift`, `Commands/AppleScriptCommands.swift`, `Commands/KeyBindingsStore.swift`, `Commands/KeyBinding+macOS.swift`, `Commands/PaneCommand+macOS.swift`
 
 ## Companion CLI (`Sources/DOpusCLI`)

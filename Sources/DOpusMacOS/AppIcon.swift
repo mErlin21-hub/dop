@@ -64,8 +64,8 @@ enum AppIconRenderer {
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let colors = [
-            CGColor(red: 0.05, green: 0.06, blue: 0.24, alpha: 1),   // dark indigo
-            CGColor(red: 0.11, green: 0.32, blue: 0.90, alpha: 1),   // vivid blue
+            CGColor(red: 0.11, green: 0.45, blue: 0.90, alpha: 1),   // ocean cobalt
+            CGColor(red: 0.02, green: 0.36, blue: 0.46, alpha: 1),   // deep teal
         ] as CFArray
         let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0, 1])!
         // top → bottom (flipped context: y=0 is top)

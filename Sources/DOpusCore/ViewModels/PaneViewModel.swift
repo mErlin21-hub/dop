@@ -62,7 +62,13 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     @Published package var showHiddenFiles: Bool
     nonisolated(unsafe) private var defaultsObserver: (any NSObjectProtocol)?
 
-    // Archive and search support
+    // Archive, virtual listings, and search support
+    package enum VirtualListingMode: Equatable, Sendable {
+        case none
+        case searchResults(query: String, baseDirectory: URL)
+        case branchView(baseDirectory: URL, truncated: Bool)
+    }
+
     @Published package var isInsideArchive: Bool = false {
         didSet {
             if isInsideArchive != oldValue {
@@ -71,6 +77,40 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         }
     }
     @Published package var archiveURL: URL?
+    @Published package private(set) var virtualMode: VirtualListingMode = .none {
+        didSet {
+            if virtualMode != oldValue {
+                recomputeDisplayedEntries()
+            }
+        }
+    }
+
+    package var isVirtualListing: Bool {
+        virtualMode != .none
+    }
+
+    package var virtualBaseDirectory: URL? {
+        switch virtualMode {
+        case .none:
+            return nil
+        case .searchResults(_, let base), .branchView(let base, _):
+            return base
+        }
+    }
+
+    /// Relative parent subdirectory under the active virtual listing's base folder (or `nil` if direct child / normal mode).
+    package func relativeSubpath(for entry: FileEntry) -> String? {
+        guard !entry.isParentNavigation, let base = virtualBaseDirectory else { return nil }
+        let baseComponents = base.standardizedFileURL.pathComponents
+        let parentComponents = entry.url.deletingLastPathComponent().standardizedFileURL.pathComponents
+        guard parentComponents.count > baseComponents.count,
+              Array(parentComponents.prefix(baseComponents.count)) == baseComponents else {
+            return nil
+        }
+        let rel = parentComponents.dropFirst(baseComponents.count).joined(separator: "/")
+        return rel.isEmpty ? nil : rel
+    }
+
     private let archiveActor = ArchiveActor()
     private let gitStatusActor = GitStatusActor()
     private var archiveEntriesByID: [String: ArchiveEntry] = [:]
@@ -226,6 +266,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         if isInsideArchive, let archiveURL {
             return archiveURL.deletingLastPathComponent().standardizedFileURL
         }
+        if let base = virtualBaseDirectory {
+            return base.standardizedFileURL
+        }
         return URL(fileURLWithPath: pathText).standardizedFileURL
     }
 
@@ -238,7 +281,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     }
 
     package var canGoUp: Bool {
-        if isInsideArchive { return true }
+        if isInsideArchive || isVirtualListing { return true }
         return currentURL.deletingLastPathComponent().path != currentURL.path
     }
 
@@ -246,6 +289,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         if isInsideArchive {
             let target = archiveURL?.deletingLastPathComponent() ?? fileManager.homeDirectoryForCurrentUser
             return FileEntry.parentEntry(for: target)
+        }
+        if let base = virtualBaseDirectory {
+            return FileEntry.parentEntry(for: base)
         }
         guard canGoUp else { return nil }
         return FileEntry.parentEntry(for: currentURL.deletingLastPathComponent())
@@ -271,6 +317,23 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                 return errorMessage == nil
             }
             return false
+        }
+
+        switch virtualMode {
+        case .branchView(let base, _):
+            await enterBranchView(baseDirectory: base)
+            return errorMessage == nil
+        case .searchResults:
+            let fm = fileManager
+            let surviving = entries.filter { fm.fileExists(atPath: $0.url.path) }
+            if surviving.count != entries.count {
+                entries = surviving
+                let validIDs = Set(displayedEntries.map(\.id))
+                selectedIDs = selectedIDs.intersection(validIDs)
+            }
+            return true
+        case .none:
+            break
         }
 
         loadGeneration &+= 1
@@ -394,6 +457,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
             archiveEntriesByID = map
             isInsideArchive = true
+            virtualMode = .none
             self.archiveURL = archiveURL
             entries = mapped
             lastLoadedDirectoryPath = nil
@@ -408,6 +472,90 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                 selectedIDs = []
             }
         }
+    }
+
+    /// Feed search matches into this pane as a live virtual file listing (copy/move/rename/delete/Quick Look).
+    package func feedSearchResults(_ matches: [FileEntry], query: String, baseDirectory: URL? = nil) {
+        cancelInlineRename()
+        reloadDebounceTask?.cancel()
+        reloadDebounceTask = nil
+        loadGeneration &+= 1
+        Task { await watcher.stop() }
+
+        let base = (baseDirectory ?? currentURL).standardizedFileURL
+        isInsideArchive = false
+        archiveURL = nil
+        archiveEntriesByID = [:]
+
+        var seen = Set<String>()
+        var unique: [FileEntry] = []
+        unique.reserveCapacity(matches.count)
+        for entry in matches where !entry.isParentNavigation {
+            if seen.insert(entry.id).inserted {
+                unique.append(entry)
+            }
+        }
+
+        virtualMode = .searchResults(query: query, baseDirectory: base)
+        entries = unique
+        selectedIDs = []
+        lastLoadedDirectoryPath = nil
+        errorMessage = nil
+        pathText = base.path
+    }
+
+    /// Flatten all files inside nested subdirectories into this pane (Total Commander Branch View, `⌘⇧B`).
+    package func enterBranchView(baseDirectory: URL? = nil) async {
+        cancelInlineRename()
+        reloadDebounceTask?.cancel()
+        reloadDebounceTask = nil
+        await watcher.stop()
+
+        let base = (baseDirectory ?? currentURL).standardizedFileURL
+        isInsideArchive = false
+        archiveURL = nil
+        archiveEntriesByID = [:]
+
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        isLoading = true
+        errorMessage = nil
+
+        do {
+            let result = try await fileSystem.listFilesRecursively(
+                in: base,
+                includeHidden: showHiddenFiles,
+                maxItems: 5000
+            )
+            guard generation == loadGeneration else { return }
+            virtualMode = .branchView(baseDirectory: base, truncated: result.truncated)
+            entries = result.entries
+            selectedIDs = []
+            lastLoadedDirectoryPath = nil
+            pathText = base.path
+            isLoading = false
+        } catch is CancellationError {
+            if generation == loadGeneration { isLoading = false }
+        } catch {
+            guard generation == loadGeneration else { return }
+            isLoading = false
+            errorMessage = "Branch View failed: \(error.localizedDescription)"
+        }
+    }
+
+    package func toggleBranchView() async {
+        if case .branchView = virtualMode {
+            await exitVirtualListing()
+        } else {
+            await enterBranchView()
+        }
+    }
+
+    /// Exit Search Results or Branch View back to its base directory listing.
+    package func exitVirtualListing() async {
+        guard let base = virtualBaseDirectory else { return }
+        virtualMode = .none
+        await navigate(to: base, addToHistory: false)
     }
 
     /// Exit archive view and return to normal directory navigation.
@@ -548,6 +696,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         let previousInsideArchive = isInsideArchive
         let previousArchiveURL = archiveURL
         let previousArchiveEntries = archiveEntriesByID
+        let previousVirtualMode = virtualMode
         let previousEntries = entries
         let previousSelected = selectedIDs
         let previousPath = pathText
@@ -557,6 +706,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
+        virtualMode = .none
 
         let normalized = url.standardizedFileURL
         pathText = normalized.path
@@ -577,6 +727,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                 isInsideArchive = previousInsideArchive
                 archiveURL = previousArchiveURL
                 archiveEntriesByID = previousArchiveEntries
+                virtualMode = previousVirtualMode
                 entries = previousEntries
                 selectedIDs = previousSelected
                 pathText = previousPath
@@ -585,6 +736,8 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             }
             return
         }
+
+        RecentFoldersStore.shared.record(path: normalized.path)
 
         if !paneLabel.isEmpty && !DOpusSandbox.isEnabled {
             UserDefaults.standard.set(normalized.path, forKey: "pane.\(paneLabel).path")
@@ -620,9 +773,11 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         cancelInlineRename()
         let prevIndex = historyIndex
         let prevPath = pathText
+        let prevVirtualMode = virtualMode
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
+        virtualMode = .none
         historyIndex -= 1
         pathText = history[historyIndex].path
         await DebugEventLogger.shared.log(category: "pane", action: "back", payload: ["path": pathText])
@@ -632,6 +787,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         } else if !ok && errorMessage != nil {
             historyIndex = prevIndex
             pathText = prevPath
+            virtualMode = prevVirtualMode
         }
     }
 
@@ -640,9 +796,11 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         cancelInlineRename()
         let prevIndex = historyIndex
         let prevPath = pathText
+        let prevVirtualMode = virtualMode
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
+        virtualMode = .none
         historyIndex += 1
         pathText = history[historyIndex].path
         await DebugEventLogger.shared.log(category: "pane", action: "forward", payload: ["path": pathText])
@@ -652,12 +810,17 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         } else if !ok && errorMessage != nil {
             historyIndex = prevIndex
             pathText = prevPath
+            virtualMode = prevVirtualMode
         }
     }
 
     package func goUp() async {
         if isInsideArchive {
             await exitArchive()
+            return
+        }
+        if isVirtualListing {
+            await exitVirtualListing()
             return
         }
         let exitedPath = currentURL.path
@@ -993,6 +1156,26 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                     "to": destination.path
                 ]
             )
+            if case .searchResults = virtualMode,
+               let idx = entries.firstIndex(where: { $0.id == entry.id }) {
+                var updated = FileEntry(
+                    url: destination,
+                    isDirectory: entry.isDirectory,
+                    size: entry.size,
+                    modificationDate: Date(),
+                    contentType: entry.contentType,
+                    creationDate: entry.creationDate,
+                    posixPermissions: entry.posixPermissions,
+                    tags: entry.tags
+                )
+                updated.gitStatus = entry.gitStatus
+                updated.calculatedFolderSize = entry.calculatedFolderSize
+                entries[idx] = updated
+                if selectedIDs.contains(entry.id) {
+                    selectedIDs.remove(entry.id)
+                    selectedIDs.insert(updated.id)
+                }
+            }
             await load()
         } catch {
             errorMessage = "Rename failed: \(error.localizedDescription)"

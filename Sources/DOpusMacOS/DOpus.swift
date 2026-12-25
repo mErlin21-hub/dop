@@ -49,6 +49,15 @@ struct DOpusApp: App {
             CommandGroup(before: .sidebar) {
                 SidebarToggleCommand()
                 HiddenFilesToggleCommand()
+                CommandBarToggleCommand()
+                Button("Branch View") {
+                    NotificationCenter.default.post(name: .dopusToggleBranchView, object: nil)
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                Button("Directory Hotlist…") {
+                    NotificationCenter.default.post(name: .dopusOpenHotlist, object: nil)
+                }
+                .keyboardShortcut("j", modifiers: .command)
                 Button("Compare & Sync Panes…") {
                     NotificationCenter.default.post(name: .dopusOpenCompare, object: nil)
                 }
@@ -90,6 +99,19 @@ extension Notification.Name {
     static let dopusOpenCompare = Notification.Name("dopus.openCompare")
     static let dopusOpenBatchRename = Notification.Name("dopus.openBatchRename")
     static let dopusOpenInspector = Notification.Name("dopus.openInspector")
+    static let dopusToggleBranchView = Notification.Name("dopus.toggleBranchView")
+    static let dopusOpenHotlist = Notification.Name("dopus.openHotlist")
+}
+
+private struct CommandBarToggleCommand: View {
+    @AppStorage("settings.showCommandBar") private var showCommandBar: Bool = false
+
+    var body: some View {
+        Button(showCommandBar ? "Hide Command Bar" : "Show Command Bar") {
+            withAnimation(.easeInOut(duration: 0.18)) { showCommandBar.toggle() }
+        }
+        .keyboardShortcut("l", modifiers: [.command, .shift])
+    }
 }
 
 private struct SidebarToggleCommand: View {

@@ -251,9 +251,18 @@ struct FileListPaneView: View {
 
             if showSearch {
                 Divider()
-                SearchUIView(paneVM: viewModel)
-                    .id(viewModel.id)
-                    .padding(.horizontal, 6)
+                SearchUIView(paneVM: viewModel) { entries, query in
+                    viewModel.feedSearchResults(entries, query: query, baseDirectory: viewModel.currentURL)
+                    showSearch = false
+                    onRequestTableFocus?()
+                }
+                .id(viewModel.id)
+                .padding(.horizontal, 6)
+            }
+
+            if viewModel.isVirtualListing {
+                Divider()
+                virtualListingBanner
             }
 
             if let errorMessage = viewModel.errorMessage {
@@ -331,6 +340,13 @@ struct FileListPaneView: View {
                                 }
                                 Text(entry.name)
                                     .lineLimit(1)
+                                if let rel = viewModel.relativeSubpath(for: entry) {
+                                    Text(rel)
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                }
                                 if !entry.tags.isEmpty {
                                     TagDotsView(tags: entry.tags)
                                 }
@@ -488,6 +504,45 @@ struct FileListPaneView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title.isEmpty ? "File" : title) pane\(isActive ? ", active" : "")")
         .accessibilityHint("\(viewModel.folderCount) folders, \(viewModel.fileCount) files at \(viewModel.currentURL.lastPathComponent)")
+    }
+
+    // MARK: - Virtual listing banner (Search Feed / Branch View)
+
+    @ViewBuilder
+    private var virtualListingBanner: some View {
+        HStack(spacing: 8) {
+            switch viewModel.virtualMode {
+            case .none:
+                EmptyView()
+            case .searchResults(let query, _):
+                Image(systemName: "magnifyingglass")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text("Search: \"\(query)\" · \(viewModel.entries.count) item\(viewModel.entries.count == 1 ? "" : "s")")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+            case .branchView(_, let truncated):
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text("Branch View · \(viewModel.entries.count) file\(viewModel.entries.count == 1 ? "" : "s")\(truncated ? " (capped at 5,000)" : "")")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("Exit") {
+                Task {
+                    await viewModel.exitVirtualListing()
+                    onRequestTableFocus?()
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .accessibilityIdentifier("pane.\(viewModel.paneLabel).exitVirtual")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.09))
     }
 
     // MARK: - Context menu (full-row, single & multi-selection)

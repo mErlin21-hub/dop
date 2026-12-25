@@ -100,6 +100,106 @@ package actor FileSystemActor {
         }
     }
 
+    package struct RecursiveListResult: Sendable {
+        package let entries: [FileEntry]
+        package let truncated: Bool
+    }
+
+    /// Recursively enumerates regular files (skipping directories & packages) under `directory`
+    /// for Branch View (`⌘⇧B`). Runs off the actor executor and honors task cancellation.
+    package nonisolated func listFilesRecursively(
+        in directory: URL,
+        includeHidden: Bool = false,
+        maxItems: Int = 5000
+    ) async throws -> RecursiveListResult {
+        try await Task.detached(priority: .userInitiated) {
+            try Self.enumerateFilesSync(in: directory, includeHidden: includeHidden, maxItems: maxItems)
+        }.value
+    }
+
+    private static func enumerateFilesSync(
+        in directory: URL,
+        includeHidden: Bool,
+        maxItems: Int
+    ) throws -> RecursiveListResult {
+        let fm = FileManager.default
+        var keys: Set<URLResourceKey> = [
+            .isDirectoryKey,
+            .isSymbolicLinkKey,
+            .contentTypeKey,
+            .fileSizeKey,
+            .contentModificationDateKey,
+            .creationDateKey
+        ]
+        #if os(macOS)
+        keys.insert(.tagNamesKey)
+        #endif
+
+        var options: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
+        if !includeHidden {
+            options.insert(.skipsHiddenFiles)
+        }
+
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
+            options: options,
+            errorHandler: { _, _ in true }
+        ) else {
+            return RecursiveListResult(entries: [], truncated: false)
+        }
+
+        var results: [FileEntry] = []
+        results.reserveCapacity(min(256, maxItems))
+        var truncated = false
+        var seen = 0
+
+        for case let fileURL as URL in enumerator {
+            seen &+= 1
+            if seen % 128 == 0 && Task.isCancelled {
+                throw CancellationError()
+            }
+            guard let values = try? fileURL.resourceValues(forKeys: keys) else { continue }
+            var isDir = values.isDirectory ?? false
+            if values.isSymbolicLink == true {
+                var targetStat = stat()
+                if stat(fileURL.path, &targetStat) == 0 && (targetStat.st_mode & S_IFMT) == S_IFDIR {
+                    isDir = true
+                }
+            }
+            if isDir { continue }
+
+            if results.count >= maxItems {
+                truncated = true
+                break
+            }
+
+            var st = stat()
+            let perms: Int? = lstat(fileURL.path, &st) == 0 ? Int(st.st_mode & 0o777) : nil
+            #if os(macOS)
+            let tags = values.tagNames ?? []
+            #else
+            let tags: [String] = []
+            #endif
+
+            results.append(
+                FileEntry(
+                    url: fileURL,
+                    isDirectory: false,
+                    size: Int64(values.fileSize ?? 0),
+                    modificationDate: values.contentModificationDate,
+                    contentType: values.contentType ?? .data,
+                    creationDate: values.creationDate,
+                    posixPermissions: perms,
+                    tags: tags
+                )
+            )
+        }
+
+        try Task.checkCancellation()
+        return RecursiveListResult(entries: results, truncated: truncated)
+    }
+
     package func conflicts(_ sources: [URL], in destination: URL) -> [URL] {
         sources.filter { source in
             let destinationURL = destination.appendingPathComponent(source.lastPathComponent)

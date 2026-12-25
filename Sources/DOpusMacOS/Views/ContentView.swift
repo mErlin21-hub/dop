@@ -30,6 +30,7 @@ struct ContentView: View {
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
     @State private var showNetworkBrowser = false
+    @State private var showHotlist = false
     @State private var showCompareSheet = false
     @State private var compareLeftURL: URL?
     @State private var compareRightURL: URL?
@@ -48,6 +49,7 @@ struct ContentView: View {
 
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
+    @AppStorage("settings.showCommandBar") private var showCommandBar = false
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 
@@ -84,6 +86,20 @@ struct ContentView: View {
                 .background(Color(NSColor.windowBackgroundColor))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showCommandBar {
+                Divider()
+                CommandPromptBarView(
+                    directoryName: activeSelectedPane.currentURL.lastPathComponent,
+                    selectedFilename: activeSelectedPane.selectedEntry?.name,
+                    onRunCommand: { cmd in
+                        handleShellCommand(template: cmd, label: cmd, openInTerminal: false)
+                    },
+                    onEscape: {
+                        focusActivePaneTable()
+                    }
+                )
+            }
 
             Divider()
 
@@ -175,6 +191,17 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenNetworkBrowser)) { _ in
             showNetworkBrowser = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusOpenHotlist)) { _ in
+            showHotlist = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusToggleBranchView)) { _ in
+            let pane = activeSelectedPane
+            guard !pane.isInsideArchive else { return }
+            Task {
+                await pane.toggleBranchView()
+                focusActivePaneTable()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenCompare)) { _ in
             compareLeftURL = leftTabs.active.currentURL
             compareRightURL = rightTabs.active.currentURL
@@ -219,6 +246,20 @@ struct ContentView: View {
                 entry: entry,
                 onClose: { viewingEntry = nil },
                 onQuickLook: { QuickLookController.shared.toggle(urls: [entry.url]) }
+            )
+        }
+        .sheet(isPresented: $showHotlist) {
+            DirectoryHotlistView(
+                onNavigate: { url in
+                    Task {
+                        await activeSelectedPane.navigate(to: url)
+                        focusActivePaneTable()
+                    }
+                },
+                onClose: {
+                    showHotlist = false
+                    focusActivePaneTable()
+                }
             )
         }
         .sheet(isPresented: $showCompareSheet, onDismiss: {
@@ -385,6 +426,14 @@ struct ContentView: View {
                         }
                     )
                 }
+
+                Button {
+                    showHotlist = true
+                } label: {
+                    Image(systemName: "bookmark.circle")
+                }
+                .help("Directory Hotlist (⌘J)")
+                .accessibilityIdentifier("toolbar.hotlist")
 
                 Button {
                     compareLeftURL = leftTabs.active.currentURL
@@ -1267,10 +1316,18 @@ struct ContentView: View {
 
             if isTextInputFocused() { return event }
 
-            // Esc: cancel the first running transfer when not renaming inline.
+            // Esc: cancel the first running transfer, or exit Branch View / Search Feed.
             if event.keyCode == 53, mods.isEmpty, activeSelectedPane.renamingID == nil {
                 if let running = opsQueue.firstRunning {
                     opsQueue.cancel(id: running.id)
+                    return nil
+                }
+                if activeSelectedPane.isVirtualListing {
+                    let pane = activeSelectedPane
+                    Task {
+                        await pane.exitVirtualListing()
+                        focusActivePaneTable()
+                    }
                     return nil
                 }
             }

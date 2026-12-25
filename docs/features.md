@@ -1,5 +1,13 @@
 # Built Features (Current)
 
+## Phase A — Refreshed Icon & Total Commander Ergonomics (Pre-1.0)
+
+- **Refreshed Minimalist App Icon**: New cobalt → teal frosted dual-pane squircle (`Sources/DOpusMacOS/Resources/AppIcon.png` and `Resources/AppIcon.icns`) with transparent rounded margins and aligned Core Graphics fallback (`AppIcon.swift`).
+- **Feed Search Results to Pane**: **Feed to Pane** button in `SearchUIView` loads deduplicated search hits into the active pane as a live virtual listing (`F5`/`F6`/`⌘⇧R`/`F8`/Quick Look), showing relative subfolder paths and surviving refreshes by pruning deleted entries.
+- **Branch View (`⌘⇧B`)**: Recursively flattens nested files (capped at 5,000, async & cancellable) into the active pane with relative path badges and an **Exit** banner (`Esc` or `..` returns to base directory).
+- **Directory Hotlist (`⌘J`)**: Keyboard-first quick-jump modal (`DirectoryHotlistView`) uniting **Favorites**, **Recent Folders** (`RecentFoldersStore`, MRU 20), **Quick Locations**, and **Mounted Volumes**.
+- **Interactive Command Bar (`⌘⇧L`)**: Collapsible single-row shell prompt (`CommandPromptBarView`) above the button bar with command history (`↑`/`↓`), **`+ File`** token inserter, and streaming output in `OperationsDrawer` (synced via `SyncedSettings.showCommandBar`).
+
 ## Deep macOS Integration & AI-Agent MCP Server (0.9.5)
 
 - **Companion CLI (`dopus-cli`)**: Bundled at `DOpus.app/Contents/Helpers/dopus` (link via `make install-cli`) with `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`.

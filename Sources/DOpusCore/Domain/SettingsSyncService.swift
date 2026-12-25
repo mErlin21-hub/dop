@@ -16,6 +16,7 @@ package struct SyncedSettings: Codable {
     package var showOperationLog: Bool = true
     package var showSystemStatusFooter: Bool = true
     package var showSelectedSummary: Bool = true
+    package var showCommandBar: Bool = false
     package var defaultConflictPolicy: String = ConflictPolicy.ask.rawValue
     package var confirmMoveToTrash: Bool = true
     package var enableDebugOnLaunch: Bool = false
@@ -40,6 +41,7 @@ extension SyncedSettings {
         showOperationLog             = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
         showSystemStatusFooter       = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
         showSelectedSummary          = try container.decodeIfPresent(Bool.self, forKey: .showSelectedSummary) ?? true
+        showCommandBar               = try container.decodeIfPresent(Bool.self, forKey: .showCommandBar) ?? false
         defaultConflictPolicy        = try container.decodeIfPresent(String.self, forKey: .defaultConflictPolicy) ?? ConflictPolicy.ask.rawValue
         confirmMoveToTrash           = try container.decodeIfPresent(Bool.self, forKey: .confirmMoveToTrash) ?? true
         enableDebugOnLaunch          = try container.decodeIfPresent(Bool.self, forKey: .enableDebugOnLaunch) ?? false
@@ -71,6 +73,7 @@ package extension SyncedSettings {
             showOperationLog:             ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
             showSystemStatusFooter:       ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
             showSelectedSummary:          ud.object(forKey: "settings.showSelectedSummary")    as? Bool   ?? true,
+            showCommandBar:               ud.object(forKey: "settings.showCommandBar")         as? Bool   ?? false,
             defaultConflictPolicy:        ud.string(forKey:  "settings.defaultConflictPolicy")            ?? ConflictPolicy.ask.rawValue,
             confirmMoveToTrash:           ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
             enableDebugOnLaunch:          ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
@@ -95,6 +98,7 @@ package extension SyncedSettings {
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
         ud.set(showSystemStatusFooter, forKey: "settings.showSystemStatusFooter")
         ud.set(showSelectedSummary,    forKey: "settings.showSelectedSummary")
+        ud.set(showCommandBar,         forKey: "settings.showCommandBar")
         ud.set(defaultConflictPolicy,  forKey: "settings.defaultConflictPolicy")
         ud.set(confirmMoveToTrash,     forKey: "settings.confirmMoveToTrash")
         ud.set(enableDebugOnLaunch,    forKey: "settings.enableDebugOnLaunch")

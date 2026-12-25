@@ -81,6 +81,7 @@ struct SettingsView: View {
     @AppStorage("settings.foldersFirst") private var foldersFirst = true
     @AppStorage("settings.showHiddenFiles") private var showHiddenFiles = false
     @AppStorage("settings.showGitStatus") private var showGitStatus = true
+    @AppStorage("settings.showCommandBar") private var showCommandBar = false
     @AppStorage("settings.showMenuBarExtra") private var showMenuBarExtra = false
     @AppStorage("settings.fileIconStyle") private var fileIconStyle = FileIconStyle.sfSymbols.rawValue
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
@@ -155,6 +156,7 @@ struct SettingsView: View {
                 Toggle("Show folders before files", isOn: $foldersFirst)
                 Toggle("Show hidden files (⌘⇧.)", isOn: $showHiddenFiles)
                 Toggle("Show Git status badges", isOn: $showGitStatus)
+                Toggle("Show interactive command bar (⌘⇧L)", isOn: $showCommandBar)
                 Toggle("Show DOpus in menu bar", isOn: $showMenuBarExtra)
             }
             .formStyle(.grouped)
@@ -550,7 +552,7 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
 
-            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab, ⌘T, ⌘W, ⌘B, ⌘D, ⌘I, ⌘K, ⌘⇧R, ⌘⇧., ⌘,, ⌘⇧/, ⇧Space, Esc, and ⌘1–9 are reserved.")
+            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab, ⌘T, ⌘W, ⌘B, ⌘J, ⌘K, ⌘D, ⌘I, ⌘⇧B, ⌘⇧L, ⌘⇧R, ⌘⇧., ⌘,, ⌘⇧/, ⇧Space, Esc, and ⌘1–9 are reserved.")
                 .foregroundStyle(.secondary)
                 .font(.caption)
 

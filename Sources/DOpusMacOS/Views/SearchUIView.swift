@@ -10,6 +10,7 @@ package struct SearchUIView: View {
     }
 
     @ObservedObject var paneVM: PaneViewModel
+    var onFeedToPane: (([FileEntry], String) -> Void)? = nil
     @State private var searchText: String = ""
     @State private var searchMode: SearchMode = .filename
     @State private var useRegex: Bool = false
@@ -86,6 +87,29 @@ package struct SearchUIView: View {
             // Live results area (collapsed when idle)
             if isSearching || hasSearched {
                 if !searchMatches.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("\(searchMatches.count) match\(searchMatches.count == 1 ? "" : "es")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if let onFeedToPane {
+                            Button {
+                                var seen = Set<String>()
+                                let uniqueEntries = searchMatches.map(\.file).filter { seen.insert($0.id).inserted }
+                                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                onFeedToPane(uniqueEntries, q)
+                            } label: {
+                                Label("Feed to Pane", systemImage: "arrow.down.doc")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Load search results into the pane for bulk copy, move, rename, or delete")
+                            .accessibilityIdentifier("search.feedToPane")
+                        }
+                    }
+                    .padding(.horizontal, 8)
+
                     List(searchMatches) { match in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
