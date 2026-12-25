@@ -660,7 +660,7 @@ support, Git status, file-type settings, touch button bar, operations bar/sheet,
 - [x] Tab bar and favorites sidebar (adaptive)
 - [x] Operations drawer
 - [x] Drag & drop between panes (iPad `NSItemProvider`)
-- [ ] Test coverage for iOS-specific view models and bridges
+- [x] Test coverage for iOS-specific view models and bridges
 
 #### Phase 5C — Quality (cross-cutting)
 - [x] Expand automated tests toward `CommandEngineActor` and `WatcherActor`

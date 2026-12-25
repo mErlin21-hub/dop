@@ -1,6 +1,7 @@
 ARCH          := $(shell uname -m)
 BUILD_DIR     ?= $(HOME)/Library/Caches/DOpus/build
 BINARY        = $(shell swift build --scratch-path $(BUILD_DIR) -c release --show-bin-path)/DOpus
+CLI_BINARY    = $(shell swift build --scratch-path $(BUILD_DIR) -c release --show-bin-path)/dopus-cli
 BINARY_ARM64  = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch arm64 --show-bin-path)/DOpus
 BINARY_X86    = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64 --show-bin-path)/DOpus
 DIST_DIR      ?= $(HOME)/Library/Caches/DOpus/Distribution
@@ -13,21 +14,30 @@ SIGN_IDENTITY ?=
 NOTARY_PROFILE ?= DOpus-notary
 NOTARY_ARCHIVE = $(DIST_DIR)/DOpus-notarization.zip
 
-.PHONY: bundle dmg release debug test run clean clean-distribution install universal sign notarize verify-signature verify-gatekeeper
+.PHONY: bundle dmg release debug test run clean clean-distribution install install-cli universal sign notarize verify-signature verify-gatekeeper
 
 bundle: release
 	@echo "Building app bundle..."
 	@test ! -e "$(APP_BUNDLE)" || (echo "$(APP_BUNDLE) already exists; run 'make clean-distribution' first" && exit 1)
-	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Resources
+	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Helpers $(APP_CONTENTS)/Resources
 	@cp $(BINARY) $(APP_CONTENTS)/MacOS/DOpus
+	@cp $(CLI_BINARY) $(APP_CONTENTS)/Helpers/dopus
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
 	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
+	@cp Resources/DOpus.sdef $(APP_CONTENTS)/Resources/DOpus.sdef
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
 	@mkdir -p $(APP_CONTENTS)/Resources/en.lproj
 	@xattr -cr $(APP_BUNDLE)
+	@codesign --force --options runtime --sign - $(APP_CONTENTS)/Helpers/dopus
 	@codesign --force --options runtime --sign - $(APP_BUNDLE)
 	@echo "App bundle created at $(APP_BUNDLE)"
 	@echo "  Local ad-hoc build only; run 'make sign SIGN_IDENTITY=\"Developer ID Application: ...\"' for distribution."
+
+install-cli:
+	@test -x "$(INSTALL_PATH)/Contents/Helpers/dopus" || (echo "Install DOpus.app first with 'make install'" && exit 1)
+	@mkdir -p /usr/local/bin
+	@ln -sf "$(INSTALL_PATH)/Contents/Helpers/dopus" /usr/local/bin/dopus
+	@echo "Linked /usr/local/bin/dopus -> $(INSTALL_PATH)/Contents/Helpers/dopus"
 
 sign:
 	@test -n "$(SIGN_IDENTITY)" || (echo "SIGN_IDENTITY is required" && exit 1)
@@ -76,6 +86,7 @@ universal:
 	lipo -create $(BINARY_ARM64) $(BINARY_X86) -output $(APP_CONTENTS)/MacOS/DOpus
 	@cp scripts/Info.plist $(APP_CONTENTS)/Info.plist
 	@cp Resources/AppIcon.icns $(APP_CONTENTS)/Resources/AppIcon.icns
+	@cp Resources/DOpus.sdef $(APP_CONTENTS)/Resources/DOpus.sdef
 	@xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP_CONTENTS)/Resources
 	@mkdir -p $(APP_CONTENTS)/Resources/en.lproj
 	@xattr -cr $(APP_BUNDLE)

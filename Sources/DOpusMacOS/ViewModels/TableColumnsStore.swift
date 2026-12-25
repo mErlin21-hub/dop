@@ -57,23 +57,34 @@ final class TableColumnsStore: ObservableObject {
     private let userDefaults: UserDefaults
     private let udKey = "settings.tableColumnCustomization"
     private var saveDebounceTask: Task<Void, Never>?
+    private var lastSavedData: Data?
     nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
-    @Published var customization: TableColumnCustomization<FileEntry> {
+    @Published var leftCustomization: TableColumnCustomization<FileEntry> {
         didSet {
-            guard !isReloadingFromCloud else { return }
-            scheduleSave()
+            guard !isBulkUpdating else { return }
+            scheduleSave(from: leftCustomization)
         }
     }
-    private var isReloadingFromCloud = false
+    @Published var rightCustomization: TableColumnCustomization<FileEntry> {
+        didSet {
+            guard !isBulkUpdating else { return }
+            scheduleSave(from: rightCustomization)
+        }
+    }
+    private var isBulkUpdating = false
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
-        if let data = userDefaults.data(forKey: udKey),
+        let savedData = userDefaults.data(forKey: udKey)
+        self.lastSavedData = savedData
+        if let data = savedData,
            let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
-            self.customization = decoded
+            self.leftCustomization = decoded
+            self.rightCustomization = decoded
         } else {
-            self.customization = TableColumnCustomization<FileEntry>()
+            self.leftCustomization = TableColumnCustomization<FileEntry>()
+            self.rightCustomization = TableColumnCustomization<FileEntry>()
         }
         cloudObserver = NotificationCenter.default.addObserver(
             forName: .dopusCloudSettingsDidChange,
@@ -94,7 +105,7 @@ final class TableColumnsStore: ObservableObject {
 
     func isVisible(_ column: ColumnID) -> Bool {
         guard column.canHide else { return true }
-        switch customization[visibility: column.rawValue] {
+        switch leftCustomization[visibility: column.rawValue] {
         case .visible:   return true
         case .hidden:    return false
         case .automatic: return column.defaultVisible
@@ -104,25 +115,38 @@ final class TableColumnsStore: ObservableObject {
 
     func setVisible(_ visible: Bool, for column: ColumnID) {
         guard column.canHide else { return }
-        customization[visibility: column.rawValue] = visible ? .visible : .hidden
+        let visibility: Visibility = visible ? .visible : .hidden
+        isBulkUpdating = true
+        leftCustomization[visibility: column.rawValue] = visibility
+        rightCustomization[visibility: column.rawValue] = visibility
+        isBulkUpdating = false
+        scheduleSave(from: leftCustomization)
     }
 
     func resetToDefaults() {
-        customization = TableColumnCustomization<FileEntry>()
+        isBulkUpdating = true
+        leftCustomization = TableColumnCustomization<FileEntry>()
+        rightCustomization = TableColumnCustomization<FileEntry>()
+        isBulkUpdating = false
+        scheduleSave(from: leftCustomization)
     }
 
     private func reload() {
-        isReloadingFromCloud = true
-        defer { isReloadingFromCloud = false }
-        if let data = userDefaults.data(forKey: udKey),
+        isBulkUpdating = true
+        defer { isBulkUpdating = false }
+        let savedData = userDefaults.data(forKey: udKey)
+        lastSavedData = savedData
+        if let data = savedData,
            let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
-            customization = decoded
+            leftCustomization = decoded
+            rightCustomization = decoded
         } else {
-            customization = TableColumnCustomization<FileEntry>()
+            leftCustomization = TableColumnCustomization<FileEntry>()
+            rightCustomization = TableColumnCustomization<FileEntry>()
         }
     }
 
-    private func scheduleSave() {
+    private func scheduleSave(from snapshot: TableColumnCustomization<FileEntry>) {
         saveDebounceTask?.cancel()
         saveDebounceTask = Task { @MainActor [weak self] in
             do {
@@ -131,12 +155,14 @@ final class TableColumnsStore: ObservableObject {
                 return
             }
             guard !Task.isCancelled else { return }
-            self?.save()
+            self?.save(snapshot)
         }
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(customization) else { return }
+    private func save(_ snapshot: TableColumnCustomization<FileEntry>) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        guard data != lastSavedData else { return }
+        lastSavedData = data
         userDefaults.set(data, forKey: udKey)
     }
 }

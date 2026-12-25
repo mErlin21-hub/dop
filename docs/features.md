@@ -1,5 +1,12 @@
 # Built Features (Current)
 
+## Deep macOS Integration & AI-Agent MCP Server (0.9.5)
+
+- **Companion CLI (`dopus-cli`)**: Bundled at `DOpus.app/Contents/Helpers/dopus` (link via `make install-cli`) with `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`.
+- **Built-in MCP Server (`dopus mcp`)**: Stdio JSON-RPC 2.0 server (`MCPServerEngine`) exposing 9 tools (`dopus_get_context`, `dopus_navigate`, `dopus_compare`, `dopus_search`, `dopus_inspect`, `dopus_archive`, `dopus_batch_rename_preview`, `dopus_transfer`, `dopus_quicklook`) backed by a user-private (`0600`) Unix domain socket (`~/Library/Caches/DOpus/dopus.sock`, `DOpusIPCServer` / `DOpusIPCClient`).
+- **Native File Icons & Quick Look Thumbnails**: Selectable **SF Symbols**, **Native macOS Icons**, or cached async **Quick Look Thumbnails** in **Settings → Appearance** (`FileIconService`, synced via iCloud).
+- **Bundled `DOpus.sdef` & Optional Menu Bar Extra**: Ships `Contents/Resources/DOpus.sdef` (`NSAppleScriptEnabled`) and an opt-in menu bar icon (**Settings → General → Show DOpus in menu bar**) for quick access to Favorites, Network, and the main window.
+
 ## Commander Power Features (0.9.0)
 
 - **Batch Multi-Rename (`⇧F2` / Context Menu)**: Pattern tokens (`[N]`, `[E]`, `[C]`, `[P]`), plain/regex Find & Replace, prefix/suffix, extension override, case transforms, counter controls, live preview with conflict detection, two-phase swap-safe apply, and Undo (`BatchRenameEngine` / `BatchRenameSheet`).

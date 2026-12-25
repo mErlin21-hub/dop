@@ -11,9 +11,10 @@ let package = Package(
         .tvOS(.v17)
     ],
     products: [
-        .executable(name: "DOpus",    targets: ["DOpusMacOS"]),
-        .executable(name: "DOpusPad", targets: ["DOpusPad"]),
-        .library(name: "DOpusCore",   targets: ["DOpusCore"])
+        .executable(name: "DOpus",     targets: ["DOpusMacOS"]),
+        .executable(name: "dopus-cli", targets: ["DOpusCLI"]),
+        .executable(name: "DOpusPad",  targets: ["DOpusPad"]),
+        .library(name: "DOpusCore",    targets: ["DOpusCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19")
@@ -33,6 +34,12 @@ let package = Package(
             dependencies: ["DOpusCore"],
             path: "Sources/DOpusMacOS",
             resources: [.process("Resources")]
+        ),
+        // Companion CLI & stdio MCP server (named dopus-cli to avoid APFS collision with DOpus).
+        .executableTarget(
+            name: "DOpusCLI",
+            dependencies: ["DOpusCore"],
+            path: "Sources/DOpusCLI"
         ),
         // iPadOS / iOS application.
         .executableTarget(

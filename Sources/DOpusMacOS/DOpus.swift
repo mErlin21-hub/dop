@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Start iCloud settings sync — imports from cloud if newer, then
             // watches for changes pushed from other machines.
             SettingsSyncService.shared.startSync()
+            // Manage optional menu bar status item via AppKit to avoid SwiftUI
+            // MenuBarExtra <-> UserDefaults feedback loops.
+            MenuBarStatusController.shared.start()
         }
     }
 }

@@ -11,6 +11,8 @@ package struct SyncedSettings: Codable {
     package var foldersFirst: Bool = true
     package var showHiddenFiles: Bool = false
     package var showGitStatus: Bool = true
+    package var fileIconStyle: String = "sfSymbols"
+    package var showMenuBarExtra: Bool = false
     package var showOperationLog: Bool = true
     package var showSystemStatusFooter: Bool = true
     package var showSelectedSummary: Bool = true
@@ -33,6 +35,8 @@ extension SyncedSettings {
         foldersFirst                 = try container.decodeIfPresent(Bool.self, forKey: .foldersFirst) ?? true
         showHiddenFiles              = try container.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false
         showGitStatus                = try container.decodeIfPresent(Bool.self, forKey: .showGitStatus) ?? true
+        fileIconStyle                = try container.decodeIfPresent(String.self, forKey: .fileIconStyle) ?? "sfSymbols"
+        showMenuBarExtra             = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? false
         showOperationLog             = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
         showSystemStatusFooter       = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
         showSelectedSummary          = try container.decodeIfPresent(Bool.self, forKey: .showSelectedSummary) ?? true
@@ -62,6 +66,8 @@ package extension SyncedSettings {
             foldersFirst:                 ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
             showHiddenFiles:              ud.object(forKey: "settings.showHiddenFiles")        as? Bool   ?? false,
             showGitStatus:                ud.object(forKey: "settings.showGitStatus")          as? Bool   ?? true,
+            fileIconStyle:                ud.string(forKey:  "settings.fileIconStyle")                    ?? "sfSymbols",
+            showMenuBarExtra:             ud.object(forKey: "settings.showMenuBarExtra")       as? Bool   ?? false,
             showOperationLog:             ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
             showSystemStatusFooter:       ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
             showSelectedSummary:          ud.object(forKey: "settings.showSelectedSummary")    as? Bool   ?? true,
@@ -84,6 +90,8 @@ package extension SyncedSettings {
         ud.set(foldersFirst,           forKey: "settings.foldersFirst")
         ud.set(showHiddenFiles,        forKey: "settings.showHiddenFiles")
         ud.set(showGitStatus,          forKey: "settings.showGitStatus")
+        ud.set(fileIconStyle,          forKey: "settings.fileIconStyle")
+        ud.set(showMenuBarExtra,       forKey: "settings.showMenuBarExtra")
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
         ud.set(showSystemStatusFooter, forKey: "settings.showSystemStatusFooter")
         ud.set(showSelectedSummary,    forKey: "settings.showSelectedSummary")

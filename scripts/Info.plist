@@ -22,15 +22,19 @@
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.9.0</string>
+    <string>0.9.5</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
+    <key>NSAppleScriptEnabled</key>
+    <true/>
+    <key>OSAScriptingDefinition</key>
+    <string>DOpus.sdef</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>DOpus discovers local network file servers (SMB, AFP, WebDAV) so you can browse and mount shares directly in a pane.</string>
     <key>NSBonjourServices</key>

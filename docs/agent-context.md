@@ -10,6 +10,7 @@ This page is optimized for coding agents to reduce search time.
 - macOS button bar: `Sources/DOpusMacOS/Views/ButtonBarView.swift`
 - macOS settings: `Sources/DOpusMacOS/Views/SettingsView.swift`
 - macOS network browser: `Sources/DOpusMacOS/Views/NetworkBrowserView.swift`, `Sources/DOpusMacOS/ViewModels/NetworkBrowserViewModel.swift`, `Sources/DOpusCore/Domain/NetworkURLHelper.swift`
+- Companion CLI & MCP: `Sources/DOpusCLI/main.swift`, `Sources/DOpusCore/IPC/DOpusIPC.swift`, `Sources/DOpusCore/IPC/MCPServerEngine.swift`
 - iPadOS app entry: `Sources/DOpusPad/DOpusPad.swift`
 - iPadOS shell: `Sources/DOpusPad/Views/PadRootView.swift`
 
@@ -47,6 +48,7 @@ This page is optimized for coding agents to reduce search time.
 - Logger & runtime gate: `Sources/DOpusCore/Debug/AppLogger.swift`, `Sources/DOpusCore/Debug/DebugRuntime.swift`
 - Debug server & event log: `Sources/DOpusCore/Debug/DebugBridgeServer.swift`, `Sources/DOpusCore/Debug/DebugEventLogger.swift`
 - Test suites (`Tests/DOpusTests/`):
+  - `DOpusIPCTests.swift`
   - `DOpusTests.swift`
   - `ArchiveActorTests.swift`
   - `BatchRenameEngineTests.swift`
@@ -62,8 +64,10 @@ This page is optimized for coding agents to reduce search time.
   - `GitStatusActorTests.swift`
   - `HiddenFilesAndTagsTests.swift`
   - `LargeDirectoryPerformanceTests.swift`
+  - `MCPServerEngineTests.swift`
   - `NetworkURLHelperTests.swift`
   - `OperationsQueueTests.swift`
+  - `PadSharedStateTests.swift`
   - `ParameterExpanderTests.swift`
   - `ParentNavigationTests.swift`
   - `SearchActorTests.swift`

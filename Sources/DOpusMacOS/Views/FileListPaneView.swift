@@ -28,6 +28,7 @@ struct FileListPaneView: View {
 
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
+    @AppStorage("settings.fileIconStyle") private var fileIconStyleRaw = FileIconStyle.sfSymbols.rawValue
     @ObservedObject private var columnsStore = TableColumnsStore.shared
 
     var body: some View {
@@ -285,7 +286,7 @@ struct FileListPaneView: View {
                 viewModel.displayedEntries,
                 selection: $viewModel.selectedIDs,
                 sortOrder: $viewModel.sortDescriptors,
-                columnCustomization: $columnsStore.customization
+                columnCustomization: viewModel.paneLabel == "right" ? $columnsStore.rightCustomization : $columnsStore.leftCustomization
             ) {
                 TableColumn("Drag") { entry in
                     if entry.isParentNavigation {
@@ -323,11 +324,19 @@ struct FileListPaneView: View {
                             InlineRenameField(viewModel: viewModel, onFinish: { onRequestTableFocus?() })
                         } else {
                             let icon = iconInfo(for: entry)
+                            let style = FileIconStyle(rawValue: fileIconStyleRaw) ?? .sfSymbols
                             HStack(spacing: 6) {
-                                Image(systemName: icon.symbol)
-                                    .foregroundStyle(icon.color)
-                                    .font(.system(size: 12.5))
-                                    .frame(width: 16, alignment: .center)
+                                switch style {
+                                case .sfSymbols:
+                                    Image(systemName: icon.symbol)
+                                        .foregroundStyle(icon.color)
+                                        .font(.system(size: 12.5))
+                                        .frame(width: 16, alignment: .center)
+                                case .nativeIcons:
+                                    FileRowIconView(url: entry.url, modificationDate: entry.modificationDate, useThumbnail: false)
+                                case .thumbnails:
+                                    FileRowIconView(url: entry.url, modificationDate: entry.modificationDate, useThumbnail: true)
+                                }
                                 Text(entry.name)
                                     .lineLimit(1)
                                 if !entry.tags.isEmpty {

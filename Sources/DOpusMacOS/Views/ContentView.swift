@@ -21,7 +21,6 @@ struct ContentView: View {
     @State private var progress: CopyProgress?   // kept for conflict resolver internal use
     @StateObject private var opsQueue = OperationsQueue()
     @State private var drawerExpanded = false
-    @StateObject private var systemStats = SystemStatsViewModel()
     @ObservedObject private var shellVars = CoreShellVariablesStore.shared
     @ObservedObject private var fileTypeRules = CoreFileTypeRulesStore.shared
 #if DEBUG
@@ -124,24 +123,7 @@ struct ContentView: View {
                         }
                     )
                     Spacer(minLength: 12)
-                    HStack(spacing: 4) {
-                        Image(systemName: "cpu")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                        Text(systemStats.cpuText)
-                            .font(.system(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 4) {
-                        Image(systemName: "memorychip")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                        Text(systemStats.memoryText)
-                            .font(.system(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    SystemStatsReadoutView()
 #if DEBUG
                     Text(debugBridgeStatus)
                         .font(.system(size: 10))
@@ -158,31 +140,22 @@ struct ContentView: View {
             if let configured = ConflictPolicy(rawValue: defaultConflictPolicy) {
                 selectedConflictPolicy = configured
             }
+            await configureIPCServer()
             await leftTabs.active.load()
             await rightTabs.active.load()
             focusActivePaneTable(ensureSelection: true)
-            if showSystemStatusFooter {
-                systemStats.start()
-            }
 #if DEBUG
             if DebugRuntime.enabled {
                 await configureDebugBridge()
             }
 #endif
         }
-        .onChange(of: showSystemStatusFooter) { _, enabled in
-            if enabled {
-                systemStats.start()
-            } else {
-                systemStats.stop()
-            }
-        }
         .background(HostWindowAnchor(windowBox: hostWindowBox, viewBox: nil))
         .onDisappear {
             removeKeyMonitor()
             leftTabs.cleanupAll()
             rightTabs.cleanupAll()
-            systemStats.stop()
+            Task { await DOpusIPCServer.shared.stop() }
 #if DEBUG
             Task { await DebugBridgeServer.shared.stop() }
 #endif
@@ -704,6 +677,127 @@ struct ContentView: View {
             progress = nil
         }
         opsQueue.register(id: opID, task: task)
+    }
+
+    @MainActor
+    private func configureIPCServer() async {
+        do {
+            try await DOpusIPCServer.shared.start { request in
+                await MainActor.run {
+                    self.handleIPCRequest(request)
+                }
+            }
+        } catch {
+            Logger.operations.error("IPC server failed to start: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    @MainActor
+    private func handleIPCRequest(_ request: IPCRequest) -> IPCResponse {
+        switch request.action {
+        case "getContext":
+            let mounted = (FileManager.default.mountedVolumeURLs(
+                includingResourceValuesForKeys: [.volumeIsLocalKey],
+                options: .skipHiddenVolumes
+            ) ?? []).filter {
+                (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false
+            }.map(\.path)
+            return IPCResponse(
+                id: request.id,
+                ok: true,
+                data: [
+                    "leftPath": leftTabs.active.currentURL.path,
+                    "rightPath": rightTabs.active.currentURL.path,
+                    "activePane": activePane.rawValue,
+                    "leftSelected": leftTabs.active.selectedURLs().map(\.path).joined(separator: "\n"),
+                    "rightSelected": rightTabs.active.selectedURLs().map(\.path).joined(separator: "\n"),
+                    "leftTabs": leftTabs.tabs.map { $0.currentURL.path }.joined(separator: "\n"),
+                    "rightTabs": rightTabs.tabs.map { $0.currentURL.path }.joined(separator: "\n"),
+                    "runningOps": opsQueue.hasRunning ? "true" : "false",
+                    "mountedNetworkShares": mounted.joined(separator: "\n")
+                ]
+            )
+
+        case "navigate":
+            guard let path = request.params["path"] else {
+                return IPCResponse(id: request.id, ok: false, message: "Missing 'path'")
+            }
+            let targetSide: PaneSide
+            switch request.params["pane"] {
+            case "left":  targetSide = .left
+            case "right": targetSide = .right
+            default:      targetSide = activePane
+            }
+            activePane = targetSide
+            let pane = targetSide == .left ? leftTabs.active : rightTabs.active
+            let url = URL(fileURLWithPath: path)
+            let selectName = request.params["select"]
+            NSApp.activate(ignoringOtherApps: true)
+            Task {
+                await pane.navigate(
+                    to: url,
+                    selecting: selectName.map { url.appendingPathComponent($0).path }
+                )
+                focusActivePaneTable()
+            }
+            return IPCResponse(id: request.id, ok: true, message: "Navigating \(targetSide.rawValue) pane to \(url.path)")
+
+        case "openCompare":
+            if let left = request.params["left"] {
+                Task { await leftTabs.active.navigate(to: URL(fileURLWithPath: left)) }
+            }
+            if let right = request.params["right"] {
+                Task { await rightTabs.active.navigate(to: URL(fileURLWithPath: right)) }
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            showCompareSheet = true
+            return IPCResponse(id: request.id, ok: true, message: "Opened Compare & Sync sheet")
+
+        case "openBatchRename":
+            let urls = (request.paths ?? []).map { URL(fileURLWithPath: $0) }
+            NSApp.activate(ignoringOtherApps: true)
+            batchRenameURLs = urls.isEmpty ? activeSelectedPane.selectedURLs() : urls
+            return IPCResponse(id: request.id, ok: true, message: "Opened Batch Rename sheet for human review")
+
+        case "openInspector":
+            guard let path = request.params["path"] else {
+                return IPCResponse(id: request.id, ok: false, message: "Missing 'path'")
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            inspectingURL = URL(fileURLWithPath: path)
+            return IPCResponse(id: request.id, ok: true, message: "Opened Get Info sheet")
+
+        case "quickLook":
+            let urls = (request.paths ?? []).map { URL(fileURLWithPath: $0) }
+            guard !urls.isEmpty else {
+                return IPCResponse(id: request.id, ok: false, message: "Missing 'paths'")
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            QuickLookController.shared.toggle(urls: urls)
+            return IPCResponse(id: request.id, ok: true, message: "Opened Quick Look panel")
+
+        case "queueTransfer":
+            guard let paths = request.paths, !paths.isEmpty,
+                  let destPath = request.params["destination"] else {
+                return IPCResponse(id: request.id, ok: false, message: "Missing 'paths' or 'destination'")
+            }
+            let mode: TransferMode = request.params["mode"] == "move" ? .move : .copy
+            let policy = ConflictPolicy(rawValue: request.params["policy"] ?? "rename") ?? .rename
+            let srcURLs = paths.map { URL(fileURLWithPath: $0) }
+            let dstURL = URL(fileURLWithPath: destPath)
+            runTransfer(
+                mode: mode,
+                sources: srcURLs,
+                destination: dstURL,
+                policy: policy,
+                sourcePane: activeSelectedPane,
+                destinationPane: inactiveSelectedPane
+            )
+            return IPCResponse(id: request.id, ok: true, message: "Queued \(mode.rawValue) of \(srcURLs.count) item(s) to \(dstURL.lastPathComponent)")
+
+        default:
+            return IPCResponse(id: request.id, ok: false, message: "Unknown action: \(request.action)")
+        }
     }
 
 #if DEBUG
@@ -1334,5 +1428,35 @@ struct HostWindowAnchor: NSViewRepresentable {
                 }
             }
         }
+    }
+}
+
+/// Isolates the 1-second `SystemStatsViewModel` timer ticks from `ContentView.body`.
+private struct SystemStatsReadoutView: View {
+    @StateObject private var systemStats = SystemStatsViewModel()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Text(systemStats.cpuText)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "memorychip")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Text(systemStats.memoryText)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { systemStats.start() }
+        .onDisappear { systemStats.stop() }
     }
 }

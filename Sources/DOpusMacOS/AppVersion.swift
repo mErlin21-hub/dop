@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.9.0"
+    static let version   = "0.9.5"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,14 +17,14 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Commander Power Features:
-        • Batch Multi-Rename (⇧F2 / Context Menu): [N]/[E]/[C]/[P] tokens, plain/regex Find & Replace, case transforms, live preview, conflict detection, two-phase cyclic swap, and Undo
-        • Compare & Sync Panes (⌘D / Toolbar): side-by-side comparison with optional SHA-256 verification, filters, Select Differences, and one-click Sync Left↔Right
-        • File & Folder Inspector / Get Info (⌘I): recursive folder sizes, symlink targets, extended attributes (xattr), live POSIX chmod editor, Finder tags, and CryptoKit SHA-256 / MD5 checksums with verify
-        • On-demand folder size calculation (⇧Space / Context Menu) directly in the sortable Size column
+        What's new in \(version) — Deep macOS Integration & AI-Agent MCP Server:
+        • Companion CLI (`dopus-cli`, bundled at DOpus.app/Contents/Helpers/dopus): open, context, inspect, compare, search, archive, rename-preview, quicklook
+        • Built-in stdio MCP Server (`dopus mcp`) exposing 9 tools to AI agents with human-in-the-loop GUI previews and live Unix-socket IPC (`0600`)
+        • File list icon styles in Settings → Appearance: SF Symbols, Native macOS Icons, and async Quick Look Thumbnails
+        • Bundled AppleScript dictionary (`DOpus.sdef`) and optional Menu Bar quick-access icon (Favorites, Network, Open Window)
 
-        Previous (0.8.0):
-        • Hidden files toggle (⌘⇧.), Finder tags, native QLPreviewPanel, Text/Hex/Image File Viewer (F4), ⌘-drop Move, command chaining, {r:Prompt}, make dmg, and DOpusPad parity
+        Previous (0.9.0):
+        • Batch Multi-Rename (⇧F2), Compare & Sync Panes (⌘D), Get Info Inspector (⌘I) with chmod/xattr/SHA-256/MD5, and folder sizes (⇧Space)
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).

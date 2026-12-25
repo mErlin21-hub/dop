@@ -81,6 +81,8 @@ struct SettingsView: View {
     @AppStorage("settings.foldersFirst") private var foldersFirst = true
     @AppStorage("settings.showHiddenFiles") private var showHiddenFiles = false
     @AppStorage("settings.showGitStatus") private var showGitStatus = true
+    @AppStorage("settings.showMenuBarExtra") private var showMenuBarExtra = false
+    @AppStorage("settings.fileIconStyle") private var fileIconStyle = FileIconStyle.sfSymbols.rawValue
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 #if DEBUG
@@ -152,6 +154,7 @@ struct SettingsView: View {
                 Toggle("Show folders before files", isOn: $foldersFirst)
                 Toggle("Show hidden files (⌘⇧.)", isOn: $showHiddenFiles)
                 Toggle("Show Git status badges", isOn: $showGitStatus)
+                Toggle("Show DOpus in menu bar", isOn: $showMenuBarExtra)
             }
             .formStyle(.grouped)
         }
@@ -163,6 +166,14 @@ struct SettingsView: View {
                 .font(.title2.weight(.semibold))
 
             Form {
+                Section(header: Text("File List")) {
+                    Picker("File list icons", selection: $fileIconStyle) {
+                        ForEach(FileIconStyle.allCases) { style in
+                            Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                }
+
                 Section(header: Text("Button Bar")) {
                     Stepper(
                         "Button bar rows: \(buttonBarRows)",
@@ -512,7 +523,7 @@ struct SettingsView: View {
                 Section(header: Text("Scripting & Shell Automation")) {
                     Text("Button bar slots and file type rules run shell templates via CommandEngineActor with token expansion ({f}, {F}, {p}, {P}, {s}, {d}, {v:name}).")
                         .font(.caption)
-                    Text("ScriptingBridgeActor supports executing AppleScript, JXA, and shell scripts programmatically (no .sdef dictionary is bundled yet).")
+                    Text("ScriptingBridgeActor supports executing AppleScript, JXA, and shell scripts. DOpus.sdef is bundled inside DOpus.app/Contents/Resources/.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
