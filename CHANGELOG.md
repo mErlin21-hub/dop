@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and sema
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-25
+
 ### Added (Phase B & C — Recursive Sync, Text Diff, Writable Archives & Transfer Controls)
 - **Recursive Compare & Sync (`⌘D`)** with **Subfolders**, glob **Exclude** patterns (`.git`, `.DS_Store`, `*.log`), per-row inclusion checkboxes, and opt-in **Mirror (Delete Orphans)** with Trash confirmation.
 - **Side-by-Side Text Diff (`⌘⌥D`)** (`TextDiffEngine` / `FileDiffSheet`) with synchronized scrolling, `Ignore Whitespace`/`Ignore Case`, `⌥↑`/`⌥↓` navigation, and binary guards.
@@ -18,7 +20,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and sema
 - **Branch View (`⌘⇧B`)** flattening nested files recursively via `FileSystemActor.listFilesRecursively` (async, cancellable, 5,000-file cap) with an exit banner (`Esc` or `..`).
 - **Directory Hotlist (`⌘J`)** quick-jump sheet uniting Favorites, MRU `RecentFoldersStore` (max 20, sandbox-safe), Quick Locations, and Mounted Volumes.
 - **Interactive Command Bar (`⌘⇧L`)** collapsible shell prompt above the button bar with command history (`↑`/`↓`), `+ File` inserter, token expansion, and iCloud-synced `showCommandBar` preference.
-- `BranchViewAndHotlistTests` bringing the suite to **161 unit tests**.
+- `BranchViewAndHotlistTests`, `TextDiffEngineTests`, and `WritableArchiveAndSplitTests` bringing the suite to **182 unit tests**.
+
+### Added (CLI, MCP & macOS Integration)
+- Bundled companion CLI (`dopus-cli` at `Contents/Helpers/dopus`) with `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`.
+- Built-in stdio JSON-RPC 2.0 **MCP server** (`MCPServerEngine`) exposing 9 AI-agent tools backed by user-private (`0600`) Unix IPC (`DOpusIPC`).
+- Selectable **SF Symbols**, **Native macOS Icons**, and cached async **Quick Look Thumbnails** (`FileIconService`).
+- Bundled `DOpus.sdef` AppleScript dictionary and AppKit `MenuBarStatusController` (resolving macOS 26/27 SwiftUI `MenuBarExtra` CPU loop).
+- Isolated per-pane `TableColumnsStore` and `SystemStatsReadoutView`.
 
 ### Fixed & Hardened (Pre-1.0 Review)
 - Quote-aware shell escaping in `ParameterExpander` and `nullDevice` stdin + locked pre-launch cancel guards in `CommandEngineActor`, `GitStatusActor`, and `ArchiveActor`.
@@ -27,17 +36,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and sema
 - Cleared inherited `O_NONBLOCK` on accepted Unix IPC client sockets in `DOpusIPC` and added `umask(0o177)`, `getpeereid` UID check, and socket timeouts.
 - Native in-process `NSScriptCommand` handlers for all 6 `DOpus.sdef` AppleScript commands.
 - Moved Batch Rename shortcut from `⇧F2` to `⌘⇧R` (freeing `⇧F2` Back), switched to `Window("DOpus", id: "main")`, added independent left/right column persistence, inline error banners, octal `chmod` validation, and archive read-only guards.
-- Opt-in `DOPUS_SANDBOX_MODE=1` isolation with `make e2e` (16/16), `make ui-test` (9/9), and `make sandbox-audit` (4 allowed / 4 blocked / 0 errors).
-- Fixed `Makefile` signing & universal bundling of `Contents/Helpers/dopus`, cleaned `DOpusPad` entitlements/version/trash, removed stale `./DOpus.app` and unused legacy files, and expanded `Localizable.xcstrings` to 208 keys.
-
-## [0.9.5] - 2026-12-25
-
-### Added
-- Bundled companion CLI (`dopus-cli` at `Contents/Helpers/dopus`) with `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`.
-- Built-in stdio JSON-RPC 2.0 **MCP server** (`MCPServerEngine`) exposing 9 AI-agent tools backed by user-private (`0600`) Unix IPC (`DOpusIPC`).
-- Selectable **SF Symbols**, **Native macOS Icons**, and cached async **Quick Look Thumbnails** (`FileIconService`).
-- Bundled `DOpus.sdef` AppleScript dictionary and AppKit `MenuBarStatusController` (resolving macOS 26/27 SwiftUI `MenuBarExtra` CPU loop).
-- Isolated per-pane `TableColumnsStore` and `SystemStatsReadoutView`.
+- Opt-in `DOPUS_SANDBOX_MODE=1` isolation with `make e2e` (16/16), `make ui-test` (10/10), and `make sandbox-audit` (4 allowed / 4 blocked / 0 errors).
+- Fixed `Makefile` signing & universal bundling of `Contents/Helpers/dopus`, cleaned `DOpusPad` entitlements/version/trash, removed stale `./DOpus.app` and unused legacy files, and expanded `Localizable.xcstrings` to **218 keys**.
 
 ## [0.9.0] - 2026-12-24
 

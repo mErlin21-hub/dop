@@ -6,6 +6,7 @@
 
 **A native macOS dual-pane file manager built with Swift 6 & SwiftUI — inspired by Directory Opus 4 and Total Commander, designed for power users and AI agents.**
 
+[![Release](https://img.shields.io/github/v/release/mErlin21-hub/dop?include_prereleases&style=flat-square&color=0A84FF)](https://github.com/mErlin21-hub/dop/releases)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20Sonoma-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org/)
 [![Universal](https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-34C759?style=flat-square)](Makefile)
@@ -63,10 +64,10 @@ Classic dual-pane muscle memory (`F5` copy, `F6` move, `Tab` switch pane, `⌘�
 | **Dual-Pane & Tabs** | Side-by-side panes with independent history, tabs (`⌘T` / `⌘W` / `⌘1–9`), Favorites sidebar (`⌘B`), pinned `..` parent row, quick filter, independent left/right column widths (9 columns: Name, Kind, Size, Modified, Git, Created, Extension, Permissions, Tags) |
 | **Rapid Navigation** | Path bar autocomplete, **Directory Hotlist (`⌘J`)** combining Favorites / Recent (MRU 20) / Locations / Volumes, Drive Strip with live mount/unmount updates, **Show Hidden Files (`⌘⇧.`)** |
 | **Search & Branch View** | Dual-mode inline search (**Spotlight filename** & **recursive literal/regex content**), **Feed to Pane** (load matches as a live virtual list for bulk operations), and **Branch View (`⌘⇧B`)** to flatten nested subfolders |
-| **File Operations** | Streaming copy (`F5`) / move (`F6`) with Ask / Overwrite / Skip / Rename policies, `⌘`-drag move, drag-out to Finder, same-folder guard, inline rename (`F2`), Move to Trash (`F8` / `⌫`), Delete Permanently, Duplicate, Compress (`.zip`), recursive folder sizes (`⇧Space`) |
+| **File Operations** | Streaming copy (`F5`) / move (`F6`) with Ask / Overwrite / Skip / Rename policies, optional SHA-256 verification, MB/s speed limit, sequential FIFO queue, Split / Combine (`.001`/`.002` + `.sha256`), `⌘`-drag move, drag-out to Finder, same-folder guard, inline rename (`F2`), Move to Trash (`F8` / `⌫`), Delete Permanently, Duplicate, Compress (`.zip`), recursive folder sizes (`⇧Space`) |
 | **Preview & Inspector** | Native in-process **Quick Look (`Space` / `F3`)**, built-in **Text / Hex / Image Viewer (`F4`)**, and **Get Info Inspector (`⌘I`)** with 3×3 POSIX `chmod` matrix, octal validation, Finder Tags, `xattr`, and streaming SHA-256 / MD5 verification |
-| **Batch Rename & Compare** | **Multi-Rename (`⌘⇧R`)** with `[N]` `[E]` `[C]` `[P]` tokens, plain/regex Find & Replace, case transforms, APFS case-safe conflict checks, two-phase cyclic swap & Undo; **Compare & Sync Panes (`⌘D`)** with optional SHA-256 verification and one-click sync |
-| **Archives & Network** | Read-only virtual browsing & Zip-Slip-safe extraction for `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, and `.7z`; **Browse Network (`⌘K`)** with Bonjour LAN discovery (SMB/AFP/WebDAV), native NetFS mount, eject, and recent servers |
+| **Batch Rename & Compare** | **Multi-Rename (`⌘⇧R`)** with `[N]` `[E]` `[C]` `[P]` tokens, plain/regex Find & Replace, case transforms, APFS case-safe conflict checks, two-phase cyclic swap & Undo; **Compare & Sync Panes (`⌘D`)** with recursive subfolders, exclude globs, mirror mode, optional SHA-256 verification, and one-click sync; **Side-by-Side Text Diff (`⌘⌥D`)** |
+| **Archives & Network** | **Writable `.zip` & nested archive browsing** (atomic staged add/remove/rename/mkdir with CRC verification) plus read-only virtual browsing & Zip-Slip-safe extraction for `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, and `.7z`; **Browse Network (`⌘K`)** with Bonjour LAN discovery (SMB/AFP/WebDAV), native NetFS mount, eject, and recent servers |
 | **Button Bar & Shell** | **4 × 10 programmable button bar** (`F1–F10`, `⇧`, `⌥`, `⌃`) with multi-line command chaining, interactive `{r:Prompt}` inputs, quote-aware shell escaping (`{f}` `{F}` `{p}` `{P}` `{s}` `{d}` `{v:name}`), custom tints, and collapsible **Interactive Command Bar (`⌘⇧L`)** |
 | **Settings & L10n** | 6-section Sequoia-style Settings (`⌘,`), custom File Type Rules (extension/glob → app/shell/QL/archive), SF Symbols / Native Icons / Quick Look Thumbnails, optional AppKit menu bar quick-access icon, **iCloud Drive sync**, and **EN / DE / ES / FR** localization |
 | **Companion Targets** | Shared `DOpusCore` library powering macOS (`DOpus`), CLI (`dopus-cli`), and iPadOS/iOS (`DOpusPad`) |
@@ -74,6 +75,22 @@ Classic dual-pane muscle memory (`F5` copy, `F6` move, `Tab` switch pane, `⌘�
 ---
 
 ## Install & Build
+
+### Download Pre-Built App (macOS 14+ Universal)
+
+Download `DOpus-0.9.5.dmg` and `DOpus-0.9.5.dmg.sha256` from [GitHub Releases](https://github.com/mErlin21-hub/dop/releases), verify the checksum, and drag `DOpus.app` into `/Applications`:
+
+```bash
+shasum -a 256 -c DOpus-0.9.5.dmg.sha256
+```
+
+> **Gatekeeper note (pre-release):** `DOpus-0.9.5.dmg` is **ad-hoc signed** (not yet Developer ID notarized). On first launch, macOS Gatekeeper may warn; clear the quarantine attribute with:
+>
+> ```bash
+> xattr -cr /Applications/DOpus.app
+> ```
+>
+> *(Alternatively, use Right-Click → Open or System Settings → Privacy & Security → Open Anyway.)*
 
 ### Prerequisites
 - macOS **14.0 Sonoma** or later (Apple Silicon or Intel)
@@ -182,6 +199,7 @@ Live UI actions communicate over a user-private (`0600`) Unix domain socket at `
 | `⌘J` | Open Directory Hotlist |
 | `⌘K` | Browse Network popover |
 | `⌘D` | Compare & Sync Panes |
+| `⌘⌥D` | Compare selected files (Side-by-Side Text Diff) |
 | `⌘I` | Get Info Inspector |
 | `⌘⇧R` | Batch Multi-Rename |
 | `⌘⇧B` | Toggle Branch View |
@@ -235,9 +253,9 @@ Every change can be validated end-to-end without touching real user files, prefe
 
 | Layer | Command | What It Verifies |
 |---|---|---|
-| **1. Unit Tests** | `make test` | 161 Swift/XCTest checks across actors, engines, IPC, MCP, stores, and performance |
+| **1. Unit Tests** | `make test` | 182 Swift/XCTest checks across actors, engines, IPC, MCP, stores, and performance |
 | **2. Live App E2E** | `make e2e` | Real `/Applications/DOpus.app` on `/tmp` fixtures: CLI, all 9 MCP tools, Spotlight, AppleScript, UI sheets, menu bar health, strict isolation |
-| **3. Real GUI XCUITest** | `make ui-test` | 9 automated UI tests driving real clicks, typing, shortcuts, Help, Settings, Compare, Inspector, and Copy |
+| **3. Real GUI XCUITest** | `make ui-test` | 10 automated UI tests driving real clicks, typing, shortcuts, Help, Settings, Compare, Inspector, and Copy |
 | **4. App Sandbox Audit** | `make sandbox-audit` | Empirical matrix on a separate `com.apple.security.app-sandbox` bundle (4 allowed, 4 blocked, 0 errors) |
 
 ---
