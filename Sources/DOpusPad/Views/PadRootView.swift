@@ -110,14 +110,13 @@ private struct FolderPicker: UIViewControllerRepresentable {
 struct PadFileManagerView: View {
     let rootURL: URL
 
-    private let fileSystem = FileSystemActor()
+    private let fileSystem: FileSystemActor
 
     @StateObject private var favorites = FavoritesStore.shared
     @StateObject private var opsQueue = OperationsQueue()
     @StateObject private var leftTabs: TabbedPane
     @StateObject private var rightTabs: TabbedPane
     @State private var activePane: PaneSide = .left
-    @State private var columnVisibility = NavigationSplitViewVisibility.all
     @AppStorage("pad.showFavorites") private var showFavorites: Bool = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicyRaw: String = ConflictPolicy.rename.rawValue
     @State private var showSearch = false
@@ -135,6 +134,7 @@ struct PadFileManagerView: View {
     init(rootURL: URL) {
         self.rootURL = rootURL
         let fs = FileSystemActor()
+        self.fileSystem = fs
         _leftTabs  = StateObject(wrappedValue: TabbedPane(initialPath: rootURL.path, fileSystem: fs, paneLabel: "left"))
         _rightTabs = StateObject(wrappedValue: TabbedPane(initialPath: rootURL.path, fileSystem: fs, paneLabel: "right"))
     }
@@ -251,10 +251,13 @@ struct PadFileManagerView: View {
                 renameText = ""
             }
         }
-        .confirmationDialog("Move selected item to Trash?", isPresented: $showTrashConfirm) {
+        .confirmationDialog("Move selected items to Trash?", isPresented: $showTrashConfirm) {
             Button("Move to Trash", role: .destructive) {
-                guard let entry = activePaneVM.selectedEntry else { return }
-                Task { await activePaneVM.moveToTrash(entry) }
+                let targets = activePaneVM.displayedEntries.filter {
+                    !$0.isParentNavigation && activePaneVM.selectedIDs.contains($0.id)
+                }
+                guard !targets.isEmpty else { return }
+                Task { await activePaneVM.moveToTrash(targets) }
             }
             Button("Cancel", role: .cancel) {}
         }

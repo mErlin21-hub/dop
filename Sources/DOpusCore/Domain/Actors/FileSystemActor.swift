@@ -1,5 +1,5 @@
 import Foundation
-#if os(macOS)
+#if canImport(Darwin)
 import Darwin
 #endif
 
@@ -117,7 +117,7 @@ package actor FileSystemActor {
 
     package func rename(_ url: URL, to newName: String) throws -> URL {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/"), !trimmed.contains(":") else {
             throw NSError(
                 domain: "DOpus",
                 code: 2,
@@ -177,15 +177,21 @@ package actor FileSystemActor {
 
     /// Returns path strings for tab-completion of `text`. Directories get a trailing "/".
     package func pathCompletions(for text: String) -> [String] {
-        guard text.hasPrefix("/") else { return [] }
+        let expanded: String
+        if text.hasPrefix("~") {
+            expanded = (text as NSString).expandingTildeInPath
+        } else {
+            expanded = text
+        }
+        guard expanded.hasPrefix("/") else { return [] }
 
         let parentPath: String
         let prefix: String
-        if text.hasSuffix("/") {
-            parentPath = text
+        if expanded.hasSuffix("/") {
+            parentPath = expanded
             prefix = ""
         } else {
-            let url = URL(fileURLWithPath: text)
+            let url = URL(fileURLWithPath: expanded)
             parentPath = url.deletingLastPathComponent().path
             prefix = url.lastPathComponent
         }
@@ -294,9 +300,10 @@ package actor FileSystemActor {
                         throw FileCopyError.destinationNotDirectory(destination)
                     }
 
-                    // Pre-flight: reject if destination is inside any source directory (canonical paths).
+                    // Pre-flight: reject if destination is inside any real source directory (skip symlinks).
                     let dstCanonical = Self.canonicalPath(destination)
                     for source in sources {
+                        guard !Self.isSymlink(at: source), Self.isDirectory(at: source) else { continue }
                         let srcCanonical = Self.canonicalPath(source)
                         if srcCanonical == "/" || dstCanonical == srcCanonical || dstCanonical.hasPrefix(srcCanonical + "/") {
                             throw FileCopyError.destinationInsideSource(source: source, destination: destination)
@@ -458,11 +465,12 @@ package actor FileSystemActor {
                                         )
                                     }
                                 } else {
-                                    do {
-                                        try fm.moveItem(at: source, to: destinationURL)
+                                    // Use POSIX rename(2) directly so cross-volume moves reliably return EXDEV
+                                    // instead of FileManager.moveItem blocking synchronously with no progress.
+                                    if Darwin.rename(source.path, destinationURL.path) == 0 {
                                         completedUnits += measured.files
                                         completedBytes += measured.bytes
-                                    } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
+                                    } else if errno == EXDEV {
                                         try Self.crossVolumeMove(
                                             from: source,
                                             to: destinationURL,
@@ -478,6 +486,8 @@ package actor FileSystemActor {
                                                 emitProgress(name, "moving", true)
                                             }
                                         )
+                                    } else {
+                                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                                     }
                                 }
                             } catch is CancellationError {
@@ -524,19 +534,15 @@ package actor FileSystemActor {
         if isDirectory(at: source) {
             try fm.createDirectory(at: destination, withIntermediateDirectories: false, attributes: nil)
             let children = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil, options: [])
-            if children.isEmpty {
-                onFileFinished(source.lastPathComponent)
-            } else {
-                for child in children {
-                    let childDst = destination.appendingPathComponent(child.lastPathComponent)
-                    try copyItemStreaming(
-                        from: child,
-                        to: childDst,
-                        fm: fm,
-                        onBytesCopied: onBytesCopied,
-                        onFileFinished: onFileFinished
-                    )
-                }
+            for child in children {
+                let childDst = destination.appendingPathComponent(child.lastPathComponent)
+                try copyItemStreaming(
+                    from: child,
+                    to: childDst,
+                    fm: fm,
+                    onBytesCopied: onBytesCopied,
+                    onFileFinished: onFileFinished
+                )
             }
             #if os(macOS)
             copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_METADATA))
@@ -553,11 +559,26 @@ package actor FileSystemActor {
         to destination: URL,
         onBytesCopied: (Int64) -> Void
     ) throws {
-        let srcFD = Darwin.open(source.path, O_RDONLY)
+        var st = stat()
+        guard lstat(source.path, &st) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT)
+        }
+        guard (st.st_mode & S_IFMT) == S_IFREG else {
+            throw NSError(
+                domain: "DOpus",
+                code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "Cannot copy special file (FIFO/socket/device): \(source.lastPathComponent)"]
+            )
+        }
+
+        let srcFD = Darwin.open(source.path, O_RDONLY | O_NONBLOCK)
         guard srcFD >= 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         defer { Darwin.close(srcFD) }
+        // Clear O_NONBLOCK after opening regular file.
+        let flags = fcntl(srcFD, F_GETFL)
+        if flags >= 0 { _ = fcntl(srcFD, F_SETFL, flags & ~O_NONBLOCK) }
 
         let dstFD = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
         guard dstFD >= 0 else {
@@ -650,23 +671,21 @@ package actor FileSystemActor {
     ) throws -> Bool {
         let backupURL = destinationURL.deletingLastPathComponent()
             .appendingPathComponent(".dopus-bak-\(UUID().uuidString)")
-        do {
-            try fm.moveItem(at: destinationURL, to: backupURL)
-        } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
-            return false
+        guard Darwin.rename(destinationURL.path, backupURL.path) == 0 else {
+            if errno == EXDEV { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
 
-        do {
-            try fm.moveItem(at: source, to: destinationURL)
+        if Darwin.rename(source.path, destinationURL.path) == 0 {
             try? fm.removeItem(at: backupURL)
             return true
-        } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
-            try? fm.moveItem(at: backupURL, to: destinationURL)
-            return false
-        } catch {
-            try? fm.moveItem(at: backupURL, to: destinationURL)
-            throw error
         }
+        let moveErrno = errno
+        _ = Darwin.rename(backupURL.path, destinationURL.path)
+        if moveErrno == EXDEV {
+            return false
+        }
+        throw POSIXError(POSIXErrorCode(rawValue: moveErrno) ?? .EIO)
     }
 
     private static func crossVolumeMove(

@@ -1,6 +1,9 @@
 #if os(macOS)
 import AppKit
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 import Foundation
 import SwiftUI
 
@@ -8,9 +11,24 @@ import SwiftUI
 package final class PaneViewModel: ObservableObject, Identifiable {
     package let id = UUID()
 
-    @Published package var pathText: String
+    @Published package var pathText: String {
+        didSet {
+            if pathText != oldValue {
+                recomputeDisplayedEntries()
+            }
+        }
+    }
     @Published package var pathSuggestions: [String] = []
-    @Published package var entries: [FileEntry] = []
+    @Published package var entries: [FileEntry] = [] {
+        didSet {
+            recomputeDisplayedEntries()
+        }
+    }
+    @Published package private(set) var displayedEntries: [FileEntry] = []
+    @Published package private(set) var displayedItemCount: Int = 0
+    @Published package private(set) var folderCount: Int = 0
+    @Published package private(set) var fileCount: Int = 0
+    @Published package private(set) var totalFileByteCount: Int64 = 0
     @Published package var selectedIDs: Set<String> = []
     @Published package var isLoading = false
     @Published package var errorMessage: String?
@@ -19,6 +37,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     @Published package var quickFilter: String = "" {
         didSet {
             guard quickFilter != oldValue else { return }
+            recomputeDisplayedEntries()
             let visibleIDs = Set(displayedEntries.map(\.id))
             let pruned = selectedIDs.intersection(visibleIDs)
             if pruned != selectedIDs {
@@ -26,15 +45,31 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             }
         }
     }
-    @Published package var sortDescriptors: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, order: .forward)]
+    @Published package var sortDescriptors: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, order: .forward)] {
+        didSet {
+            recomputeDisplayedEntries()
+        }
+    }
 
-    @Published private var foldersFirst: Bool
+    @Published private var foldersFirst: Bool {
+        didSet {
+            if foldersFirst != oldValue {
+                recomputeDisplayedEntries()
+            }
+        }
+    }
     @Published private var showGitStatus: Bool
     @Published package var showHiddenFiles: Bool
     nonisolated(unsafe) private var defaultsObserver: (any NSObjectProtocol)?
 
     // Archive and search support
-    @Published package var isInsideArchive: Bool = false
+    @Published package var isInsideArchive: Bool = false {
+        didSet {
+            if isInsideArchive != oldValue {
+                recomputeDisplayedEntries()
+            }
+        }
+    }
     @Published package var archiveURL: URL?
     private let archiveActor = ArchiveActor()
     private let gitStatusActor = GitStatusActor()
@@ -57,9 +92,6 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     private var suggestionsTask: Task<Void, Never>?
     private var loadGeneration: UInt64 = 0
     private var lastLoadedDirectoryPath: String?
-    #if os(macOS)
-    private var activeQuickLookProcess: Process?
-    #endif
 
     package init(
         initialPath: String,
@@ -72,12 +104,15 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         self.showGitStatus = UserDefaults.standard.object(forKey: "settings.showGitStatus") as? Bool ?? true
         self.showHiddenFiles = UserDefaults.standard.bool(forKey: "settings.showHiddenFiles")
 
-        // Restore last visited path; fall back to initialPath if missing/deleted
-        let savedPath = (restoreSavedPath && !paneLabel.isEmpty)
+        // Restore last visited path; in sandbox mode use explicit fixture paths and ignore saved UserDefaults.
+        let sandboxPath = DOpusSandbox.initialPath(forPaneLabel: paneLabel)
+        let savedPath = (restoreSavedPath && !paneLabel.isEmpty && !DOpusSandbox.isEnabled)
             ? UserDefaults.standard.string(forKey: "pane.\(paneLabel).path")
             : nil
         let startPath: String
-        if let saved = savedPath, FileManager.default.fileExists(atPath: saved) {
+        if let sb = sandboxPath, FileManager.default.fileExists(atPath: sb) {
+            startPath = sb
+        } else if let saved = savedPath, FileManager.default.fileExists(atPath: saved) {
             startPath = saved
         } else {
             startPath = initialPath
@@ -103,6 +138,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                 self?.syncDefaultsPreferences()
             }
         }
+        recomputeDisplayedEntries()
     }
 
     deinit {
@@ -146,18 +182,13 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         reloadDebounceTask = nil
         suggestionsTask?.cancel()
         suggestionsTask = nil
-        #if os(macOS)
-        if let proc = activeQuickLookProcess, proc.isRunning {
-            proc.terminate()
-        }
-        activeQuickLookProcess = nil
-        #endif
         Task { await watcher.stop() }
     }
 
     // MARK: - Sort persistence
 
     package func saveSortState() {
+        guard !DOpusSandbox.isEnabled else { return }
         guard !paneLabel.isEmpty, let first = sortDescriptors.first else { return }
         let keyStr: String
         switch first.keyPath {
@@ -192,7 +223,10 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     }
 
     package var currentURL: URL {
-        URL(fileURLWithPath: pathText).standardizedFileURL
+        if isInsideArchive, let archiveURL {
+            return archiveURL.deletingLastPathComponent().standardizedFileURL
+        }
+        return URL(fileURLWithPath: pathText).standardizedFileURL
     }
 
     package var canGoBack: Bool {
@@ -217,10 +251,6 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         return FileEntry.parentEntry(for: currentURL.deletingLastPathComponent())
     }
 
-    package var displayedItemCount: Int {
-        displayedEntries.filter { !$0.isParentNavigation }.count
-    }
-
     package var selectedRealCount: Int {
         selectedIDs.subtracting([FileEntry.parentNavigationID]).count
     }
@@ -231,26 +261,16 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             .reduce(0) { $0 + $1.size }
     }
 
-    package var folderCount: Int {
-        entries.filter(\.isDirectory).count
-    }
-
-    package var fileCount: Int {
-        entries.filter { !$0.isDirectory }.count
-    }
-
-    package var totalFileByteCount: Int64 {
-        entries.filter { !$0.isDirectory }.reduce(0) { $0 + $1.size }
-    }
-
-    package func load() async {
+    @discardableResult
+    package func load() async -> Bool {
         cancelInlineRename()
 
         if isInsideArchive {
             if let archiveURL {
                 await loadArchive(archiveURL)
+                return errorMessage == nil
             }
-            return
+            return false
         }
 
         loadGeneration &+= 1
@@ -268,7 +288,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
         do {
             let loaded = try await fileSystem.listDirectory(url, includeHidden: showHiddenFiles)
-            guard generation == loadGeneration, !isInsideArchive else { return }
+            guard generation == loadGeneration, !isInsideArchive else { return false }
 
             entries = loaded
             if lastLoadedDirectoryPath == url.path {
@@ -296,8 +316,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                 Task { @MainActor [weak self] in self?.scheduleReload() }
             }
             await applyGitStatus(for: url, generation: generation)
+            return generation == loadGeneration
         } catch {
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration else { return false }
             isLoading = false
             errorMessage = error.localizedDescription
             entries = []
@@ -312,6 +333,7 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                     "error": error.localizedDescription
                 ]
             )
+            return false
         }
     }
 
@@ -353,22 +375,27 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             guard generation == loadGeneration else { return }
 
             var map: [String: ArchiveEntry] = [:]
-            let mapped: [FileEntry] = archiveEntries.map { entry in
-                let entryURL = archiveURL.appendingPathComponent(entry.id)
+            var seenIDs = Set<String>()
+            var mapped: [FileEntry] = []
+            mapped.reserveCapacity(archiveEntries.count)
+            for entry in archiveEntries {
+                let normalizedRel = entry.id.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                let entryURL = archiveURL.appendingPathComponent(normalizedRel.isEmpty ? entry.name : normalizedRel)
                 let fileEntry = FileEntry(
                     url: entryURL,
                     isDirectory: entry.isDirectory,
                     size: entry.size,
                     modificationDate: entry.modificationDate
                 )
+                guard seenIDs.insert(fileEntry.id).inserted else { continue }
                 map[fileEntry.id] = entry
-                return fileEntry
+                mapped.append(fileEntry)
             }
 
             archiveEntriesByID = map
-            entries = mapped
             isInsideArchive = true
             self.archiveURL = archiveURL
+            entries = mapped
             lastLoadedDirectoryPath = nil
             selectedIDs = []
             pathText = archiveURL.path + " [Archive]"
@@ -453,9 +480,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         pathSuggestions = []
     }
 
-    // MARK: - Filtered + sorted view of entries
+    // MARK: - Filtered + sorted cache of entries
 
-    package var displayedEntries: [FileEntry] {
+    private func recomputeDisplayedEntries() {
         let q = quickFilter.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [FileEntry]
         if q.isEmpty {
@@ -468,14 +495,31 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         }
         var sorted = sortDescriptors.isEmpty ? filtered : filtered.sorted(using: sortDescriptors)
         if foldersFirst {
-            let dirs  = sorted.filter(\.isDirectory)
+            let dirs = sorted.filter(\.isDirectory)
             let files = sorted.filter { !$0.isDirectory }
             sorted = dirs + files
         }
+        let itemCount = sorted.count
         if let parent = parentNavigationEntry {
             sorted.insert(parent, at: 0)
         }
-        return sorted
+        displayedEntries = sorted
+        displayedItemCount = itemCount
+
+        var folders = 0
+        var files = 0
+        var totalBytes: Int64 = 0
+        for e in entries {
+            if e.isDirectory {
+                folders += 1
+            } else {
+                files += 1
+                totalBytes += e.size
+            }
+        }
+        folderCount = folders
+        fileCount = files
+        totalFileByteCount = totalBytes
     }
 
     package func startInlineRename(_ entry: FileEntry) {
@@ -501,14 +545,20 @@ package final class PaneViewModel: ObservableObject, Identifiable {
 
     package func navigate(to url: URL, addToHistory: Bool = true, selecting preferredID: String? = nil) async {
         cancelInlineRename()
+        let previousInsideArchive = isInsideArchive
+        let previousArchiveURL = archiveURL
+        let previousArchiveEntries = archiveEntriesByID
+        let previousEntries = entries
+        let previousSelected = selectedIDs
+        let previousPath = pathText
+        let previousHistory = history
+        let previousHistoryIndex = historyIndex
+
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
 
         let normalized = url.standardizedFileURL
-        let previousPath = pathText
-        let previousHistory = history
-        let previousHistoryIndex = historyIndex
         pathText = normalized.path
 
         await DebugEventLogger.shared.log(
@@ -520,16 +570,23 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             ]
         )
 
-        await load()
-        guard errorMessage == nil else {
-            // Keep errorMessage visible without polluting history or saved path.
-            _ = previousPath
-            history = previousHistory
-            historyIndex = previousHistoryIndex
+        let ok = await load()
+        guard ok, errorMessage == nil else {
+            // Preserve previous valid view/path if load failed or was superseded.
+            if errorMessage != nil {
+                isInsideArchive = previousInsideArchive
+                archiveURL = previousArchiveURL
+                archiveEntriesByID = previousArchiveEntries
+                entries = previousEntries
+                selectedIDs = previousSelected
+                pathText = previousPath
+                history = previousHistory
+                historyIndex = previousHistoryIndex
+            }
             return
         }
 
-        if !paneLabel.isEmpty {
+        if !paneLabel.isEmpty && !DOpusSandbox.isEnabled {
             UserDefaults.standard.set(normalized.path, forKey: "pane.\(paneLabel).path")
         }
 
@@ -561,31 +618,41 @@ package final class PaneViewModel: ObservableObject, Identifiable {
     package func goBack() async {
         guard canGoBack else { return }
         cancelInlineRename()
+        let prevIndex = historyIndex
+        let prevPath = pathText
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
         historyIndex -= 1
         pathText = history[historyIndex].path
-        if !paneLabel.isEmpty {
-            UserDefaults.standard.set(pathText, forKey: "pane.\(paneLabel).path")
-        }
         await DebugEventLogger.shared.log(category: "pane", action: "back", payload: ["path": pathText])
-        await load()
+        let ok = await load()
+        if ok && !paneLabel.isEmpty && !DOpusSandbox.isEnabled {
+            UserDefaults.standard.set(pathText, forKey: "pane.\(paneLabel).path")
+        } else if !ok && errorMessage != nil {
+            historyIndex = prevIndex
+            pathText = prevPath
+        }
     }
 
     package func goForward() async {
         guard canGoForward else { return }
         cancelInlineRename()
+        let prevIndex = historyIndex
+        let prevPath = pathText
         isInsideArchive = false
         archiveURL = nil
         archiveEntriesByID = [:]
         historyIndex += 1
         pathText = history[historyIndex].path
-        if !paneLabel.isEmpty {
-            UserDefaults.standard.set(pathText, forKey: "pane.\(paneLabel).path")
-        }
         await DebugEventLogger.shared.log(category: "pane", action: "forward", payload: ["path": pathText])
-        await load()
+        let ok = await load()
+        if ok && !paneLabel.isEmpty && !DOpusSandbox.isEnabled {
+            UserDefaults.standard.set(pathText, forKey: "pane.\(paneLabel).path")
+        } else if !ok && errorMessage != nil {
+            historyIndex = prevIndex
+            pathText = prevPath
+        }
     }
 
     package func goUp() async {
@@ -623,27 +690,30 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         if selectedIDs == [FileEntry.parentNavigationID] {
             return parentNavigationEntry
         }
-        return displayedEntries.first(where: { selectedIDs.contains($0.id) })
+        return displayedEntries.first(where: { !$0.isParentNavigation && selectedIDs.contains($0.id) })
     }
 
-    package func openSelectedIfDirectory() {
-        guard let entry = selectedEntryForOpen, entry.isDirectory else { return }
-        Task { await openEntryIfDirectory(entry) }
-    }
-
-    /// Open selected item: navigate into a folder (or parent `..`), or launch a file with the default app.
+    /// Open selected item: navigate into a folder (or parent `..`), browse an archive, or launch a file with the default app.
     package func openSelected() {
         guard let entry = selectedEntryForOpen else { return }
         if entry.isParentNavigation {
             Task { await goUp() }
-        } else if entry.isDirectory {
+            return
+        }
+        if isInsideArchive {
+            errorMessage = "Archives are read-only. Use Copy (F5) or Extract to open items."
+            return
+        }
+        if entry.isDirectory {
             Task { await openEntryIfDirectory(entry) }
+        } else if isArchive(entry) {
+            Task { await loadArchive(entry.url) }
         } else {
             #if os(macOS)
             NSWorkspace.shared.open(entry.url)
-            #else
+            #elseif canImport(UIKit)
             Task { @MainActor in
-                await UIKit.UIApplication.shared.open(entry.url)
+                await UIApplication.shared.open(entry.url)
             }
             #endif
         }
@@ -664,11 +734,11 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         selectedIDs = all.subtracting(selectedIDs)
     }
 
-    /// Select every visible entry whose file extension matches the currently selected item.
+    /// Select every visible non-directory entry whose file extension matches the currently selected item.
     package func selectByExtension() {
-        guard let entry = selectedEntry else { return }
-        let ext = entry.url.pathExtension.lowercased()
-        selectedIDs = Set(visibleRealEntries.filter { $0.url.pathExtension.lowercased() == ext }.map(\.id))
+        guard let entry = selectedEntry, !entry.isDirectory else { return }
+        let ext = entry.extensionText
+        selectedIDs = Set(visibleRealEntries.filter { !$0.isDirectory && $0.extensionText == ext }.map(\.id))
     }
 
     // MARK: - New folder
@@ -798,46 +868,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         case .goBack:            Task { await goBack() }
         case .goForward:         Task { await goForward() }
         case .openSelected:      openSelected()
-        case .quickLook:         quickLookSelected()
-        case .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash, .viewFile:
-            break   // handled by ContentView
+        case .quickLook, .rename, .copyToOther, .moveToOther, .newFolder, .moveToTrash, .viewFile:
+            break   // handled by platform host view
         }
-    }
-
-    package func quickLookSelected() {
-        guard let entry = selectedEntry else { return }
-        quickLook(entry)
-    }
-
-    /// Preview a file with macOS Quick Look (`qlmanage`).
-    package func quickLook(_ entry: FileEntry) {
-        guard !entry.isParentNavigation else { return }
-        #if os(macOS)
-        if let existing = activeQuickLookProcess, existing.isRunning {
-            existing.terminate()
-        }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
-        process.arguments = ["-p", entry.url.path]
-        process.standardOutput = nil
-        process.standardError = nil
-
-        do {
-            try process.run()
-            activeQuickLookProcess = process
-            Task {
-                await DebugEventLogger.shared.log(
-                    category: "pane",
-                    action: "quicklook",
-                    payload: ["path": entry.url.path]
-                )
-            }
-        } catch {
-            errorMessage = "Quick Look failed: \(error.localizedDescription)"
-        }
-        #else
-        errorMessage = "Quick Look is not supported on this platform."
-        #endif
     }
 
     /// Returns `ArchiveEntry` records corresponding to the given `FileEntry` IDs when browsing an archive.
@@ -1011,7 +1044,13 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             return
         }
         #if os(macOS)
-        let zipURL = uniqueSiblingURL(for: entry.url.deletingPathExtension().appendingPathExtension("zip"), suffix: "")
+        let baseZipURL: URL
+        if entry.isDirectory {
+            baseZipURL = entry.url.deletingLastPathComponent().appendingPathComponent(entry.url.lastPathComponent + ".zip")
+        } else {
+            baseZipURL = entry.url.deletingPathExtension().appendingPathExtension("zip")
+        }
+        let zipURL = uniqueSiblingURL(for: baseZipURL, suffix: "")
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -1024,6 +1063,9 @@ package final class PaneViewModel: ObservableObject, Identifiable {
             zipURL.lastPathComponent
         ]
         process.currentDirectoryURL = entry.url.deletingLastPathComponent()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

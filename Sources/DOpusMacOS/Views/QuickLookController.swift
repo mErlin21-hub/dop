@@ -24,7 +24,7 @@ final class QuickLookController: NSObject, QLPreviewPanelDataSource, QLPreviewPa
         panel.delegate = self
         panel.currentPreviewItemIndex = 0
         panel.reloadData()
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFront(nil)
     }
 
     func updateSelectionIfVisible(urls: [URL]) {

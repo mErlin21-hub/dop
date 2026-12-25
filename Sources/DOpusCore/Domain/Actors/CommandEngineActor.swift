@@ -5,8 +5,6 @@ import OSLog
 /// Handles parameter expansion, Process spawning, and progress reporting.
 package actor CommandEngineActor {
 
-    private var runningTaskID: UUID? = nil
-
     package nonisolated let logger = Logger(subsystem: "com.rvandlik.dopus", category: "command-engine")
 
     package init() {}
@@ -47,7 +45,9 @@ package actor CommandEngineActor {
             }
 
             let expansion = context.expansionContext
-            let expandedLines = try lines.map { try ParameterExpander.expand(template: $0, context: expansion) }
+            let expandedLines = try lines.map {
+                try ParameterExpander.expand(template: $0, context: expansion, shellEscape: true)
+            }
 
             if openInTerminal {
                 let chained = expandedLines.joined(separator: " && ")
@@ -143,10 +143,33 @@ package actor CommandEngineActor {
             end run
             """
 
-            final class ProcessBox: @unchecked Sendable { let process = Process() }
+            final class ProcessBox: @unchecked Sendable {
+                let process = Process()
+                private let lock = NSLock()
+                private var cancelled = false
+
+                func startOrCancel() throws -> Bool {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    if cancelled { return false }
+                    try process.run()
+                    return true
+                }
+
+                func cancel() {
+                    lock.lock()
+                    cancelled = true
+                    let running = process.isRunning
+                    lock.unlock()
+                    if running {
+                        process.terminate()
+                    }
+                }
+            }
             let box = ProcessBox()
             box.process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             box.process.arguments = ["-e", script, "--", terminalCommand]
+            box.process.standardInput = FileHandle.nullDevice
 
             var launchedOperation = op
             launchedOperation.startedAt = Date()
@@ -154,7 +177,10 @@ package actor CommandEngineActor {
                 try await withCheckedThrowingContinuation { continuation in
                     DispatchQueue.global(qos: .userInitiated).async {
                         do {
-                            try box.process.run()
+                            guard try box.startOrCancel() else {
+                                continuation.resume(throwing: CancellationError())
+                                return
+                            }
                             box.process.waitUntilExit()
                             continuation.resume(returning: box.process.terminationStatus)
                         } catch {
@@ -163,9 +189,7 @@ package actor CommandEngineActor {
                     }
                 }
             } onCancel: {
-                if box.process.isRunning {
-                    box.process.terminate()
-                }
+                box.cancel()
             }
             launchedOperation.completedAt = Date()
             launchedOperation.state = status == 0
@@ -193,10 +217,33 @@ package actor CommandEngineActor {
         result.startedAt = Date()
         result.state = .running
 
-        final class ProcessBox: @unchecked Sendable { let process = Process() }
+        final class ProcessBox: @unchecked Sendable {
+            let process = Process()
+            private let lock = NSLock()
+            private var cancelled = false
+
+            func startOrCancel() throws -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if cancelled { return false }
+                try process.run()
+                return true
+            }
+
+            func cancel() {
+                lock.lock()
+                cancelled = true
+                let running = process.isRunning
+                lock.unlock()
+                if running {
+                    process.terminate()
+                }
+            }
+        }
         let box = ProcessBox()
         box.process.executableURL = URL(fileURLWithPath: "/bin/sh")
         box.process.arguments = ["-c", command]
+        box.process.standardInput = FileHandle.nullDevice
         if FileManager.default.fileExists(atPath: workingDirectory.path) {
             box.process.currentDirectoryURL = workingDirectory
         }
@@ -215,7 +262,10 @@ package actor CommandEngineActor {
                     let errBox = LinesBox()
 
                     do {
-                        try box.process.run()
+                        guard try box.startOrCancel() else {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
                     } catch {
                         continuation.resume(throwing: error)
                         return
@@ -224,13 +274,19 @@ package actor CommandEngineActor {
                     group.enter()
                     DispatchQueue.global(qos: .userInitiated).async {
                         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                        outBox.lines = String(data: data, encoding: .utf8)?.split(separator: "\n").map(String.init) ?? []
+                        outBox.lines = String(decoding: data, as: UTF8.self)
+                            .split(separator: "\n", omittingEmptySubsequences: false)
+                            .map(String.init)
+                        if outBox.lines.last == "" { outBox.lines.removeLast() }
                         group.leave()
                     }
                     group.enter()
                     DispatchQueue.global(qos: .userInitiated).async {
                         let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
-                        errBox.lines = String(data: data, encoding: .utf8)?.split(separator: "\n").map(String.init) ?? []
+                        errBox.lines = String(decoding: data, as: UTF8.self)
+                            .split(separator: "\n", omittingEmptySubsequences: false)
+                            .map(String.init)
+                        if errBox.lines.last == "" { errBox.lines.removeLast() }
                         group.leave()
                     }
 
@@ -241,9 +297,7 @@ package actor CommandEngineActor {
                 }
             }
         } onCancel: {
-            if box.process.isRunning {
-                box.process.terminate()
-            }
+            box.cancel()
         }
 
         result.output = output

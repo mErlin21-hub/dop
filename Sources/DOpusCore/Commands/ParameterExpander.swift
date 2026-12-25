@@ -56,10 +56,14 @@ package struct ParameterExpander {
     /// - `}}` — escaped right brace (literal `}`)
     package static func expand(
         template: String,
-        context: ExpansionContext
+        context: ExpansionContext,
+        shellEscape: Bool = false
     ) throws -> String {
         var output = ""
         output.reserveCapacity(template.count)
+        var inDoubleQuotes = false
+        var inSingleQuotes = false
+        var escapedChar = false
 
         var i = template.startIndex
         while i < template.endIndex {
@@ -69,6 +73,7 @@ package struct ParameterExpander {
             if ch == "{" {
                 if next < template.endIndex && template[next] == "{" {
                     output.append("{")
+                    escapedChar = false
                     i = template.index(after: next)
                     continue
                 }
@@ -76,28 +81,77 @@ package struct ParameterExpander {
                     let inside = String(template[next..<closeIdx])
                     let raw = String(template[i...closeIdx])
                     if let token = parseToken(raw: raw, inside: inside) {
-                        output.append(expandToken(token, context: context))
+                        let expanded = expandToken(token, context: context)
+                        if shellEscape {
+                            output.append(
+                                escapeTokenForShell(
+                                    tokenName: token.name,
+                                    value: expanded,
+                                    inDoubleQuotes: inDoubleQuotes,
+                                    inSingleQuotes: inSingleQuotes
+                                )
+                            )
+                        } else {
+                            output.append(expanded)
+                        }
+                        escapedChar = false
                         i = template.index(after: closeIdx)
                         continue
                     }
                 }
                 output.append(ch)
+                escapedChar = false
                 i = next
             } else if ch == "}" {
                 if next < template.endIndex && template[next] == "}" {
                     output.append("}")
+                    escapedChar = false
                     i = template.index(after: next)
                     continue
                 }
                 output.append(ch)
+                escapedChar = false
                 i = next
             } else {
+                if shellEscape {
+                    if ch == "'" && !inDoubleQuotes {
+                        inSingleQuotes.toggle()
+                        escapedChar = false
+                    } else if ch == "\"" && !inSingleQuotes && !escapedChar {
+                        inDoubleQuotes.toggle()
+                        escapedChar = false
+                    } else if ch == "\\" && !inSingleQuotes && !escapedChar {
+                        escapedChar = true
+                    } else {
+                        escapedChar = false
+                    }
+                }
                 output.append(ch)
                 i = next
             }
         }
 
         return output
+    }
+
+    private static func escapeTokenForShell(
+        tokenName: String,
+        value: String,
+        inDoubleQuotes: Bool,
+        inSingleQuotes: Bool
+    ) -> String {
+        // {F} and {P} are already formatted as space-separated double-quoted tokens.
+        if tokenName == "F" || tokenName == "P" {
+            return value
+        }
+        guard !value.isEmpty else { return "" }
+        if inSingleQuotes {
+            return value.replacingOccurrences(of: "'", with: "'\\''")
+        }
+        if inDoubleQuotes {
+            return escapeForDoubleQuotes(value)
+        }
+        return shellSingleQuote(value)
     }
 
     /// Scan a template for unique `{r}` / `{r:Prompt}` tokens in order of first appearance.

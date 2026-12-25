@@ -34,10 +34,10 @@ jobs:
           xcode-version: latest-stable
 
       - name: Build
-        run: swift build
+        run: swift build --scratch-path "${DOPUS_BUILD_DIR:-$HOME/Library/Caches/DOpus/build}"
 
       - name: Test
-        run: swift test
+        run: swift test --scratch-path "${DOPUS_BUILD_DIR:-$HOME/Library/Caches/DOpus/build}"
 
       - name: Debug bridge smoke
         run: |

@@ -91,7 +91,7 @@ struct CopyFilesIntent: AppIntent {
 
         let fileSystem = FileSystemActor()
         do {
-            let stream = await fileSystem.copyItems(sources, to: destination, policy: .overwrite)
+            let stream = await fileSystem.copyItems(sources, to: destination, policy: .rename)
             for try await _ in stream {}
         } catch {
             throw IntentError.operationFailed(error.localizedDescription)
@@ -120,7 +120,7 @@ struct MoveFilesIntent: AppIntent {
 
         let fileSystem = FileSystemActor()
         do {
-            let stream = await fileSystem.moveItems(sources, to: destination, policy: .overwrite)
+            let stream = await fileSystem.moveItems(sources, to: destination, policy: .rename)
             for try await _ in stream {}
         } catch {
             throw IntentError.operationFailed(error.localizedDescription)
@@ -215,13 +215,17 @@ struct SearchFilesIntent: AppIntent {
     var scope: String
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<[String]> {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw IntentError.operationFailed("Search query cannot be empty.")
+        }
         let scopePath = (scope as NSString).expandingTildeInPath
         let scopeURL = URL(fileURLWithPath: scopePath)
 
         let search = SearchActor()
         var results: [String] = []
         do {
-            for try await entry in search.searchSpotlight(query: query, in: scopeURL) {
+            for try await entry in search.searchSpotlight(query: trimmed, in: scopeURL) {
                 results.append(entry.url.path)
                 if results.count >= 50 { break }
             }

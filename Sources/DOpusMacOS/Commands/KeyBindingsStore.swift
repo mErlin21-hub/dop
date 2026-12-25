@@ -44,19 +44,34 @@ final class KeyBindingsStore: ObservableObject {
         let mods = NSEvent.ModifierFlags(rawValue: binding.modifiers)
             .intersection(.deviceIndependentFlagsMask)
             .subtracting(stripped)
-        // Bare Tab is reserved for switching active pane.
-        if binding.keyCode == 48 && mods.isEmpty { return true }
-        // ⌘T (new tab), ⌘W (close tab), ⌘1–9 (switch tabs).
+        // Bare Tab and Esc are reserved.
+        if (binding.keyCode == 48 || binding.keyCode == 53) && mods.isEmpty { return true }
+        // ⇧Space (calculate folder sizes).
+        if binding.keyCode == 49 && mods == .shift { return true }
+        // ⌘ shortcuts reserved by app windows/menus.
         if mods == .command {
             let reservedCommandKeyCodes: Set<UInt16> = [
-                17, // T
-                13, // W
+                17, // T (new tab)
+                13, // W (close tab/window)
+                11, // B (Favorites sidebar)
                 40, // K (Browse Network)
                 2,  // D (Compare & Sync Panes)
                 34, // I (Get Info)
-                18, 19, 20, 21, 23, 22, 26, 28, 25 // 1–9
+                43, // , (Settings)
+                18, 19, 20, 21, 23, 22, 26, 28, 25 // 1–9 (switch tabs)
             ]
             if reservedCommandKeyCodes.contains(binding.keyCode) {
+                return true
+            }
+        }
+        // ⌘⇧ shortcuts reserved by app menus.
+        if mods == [.command, .shift] {
+            let reservedCommandShiftKeyCodes: Set<UInt16> = [
+                47, // . (Show Hidden Files)
+                15, // R (Batch Rename)
+                44  // / (Help)
+            ]
+            if reservedCommandShiftKeyCodes.contains(binding.keyCode) {
                 return true
             }
         }

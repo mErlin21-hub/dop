@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 
 package enum RenameCaseTransform: String, CaseIterable, Codable, Sendable, Identifiable {
     case unchanged = "Unchanged"
@@ -109,7 +112,26 @@ package enum BatchRenameError: LocalizedError, Sendable {
 package enum BatchRenameEngine {
     package static func preview(urls: [URL], rule: BatchRenameRule) -> [BatchRenamePreviewItem] {
         let fm = FileManager.default
-        let sourcePathSet = Set(urls.map { $0.standardizedFileURL.path })
+        var caseSensitiveCache: [String: Bool] = [:]
+
+        func isCaseSensitive(directory: URL) -> Bool {
+            let key = directory.standardizedFileURL.path
+            if let cached = caseSensitiveCache[key] { return cached }
+            let sensitive = (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
+                .volumeSupportsCaseSensitiveNames ?? false
+            caseSensitiveCache[key] = sensitive
+            return sensitive
+        }
+
+        func canonicalKey(for url: URL) -> String {
+            let std = url.standardizedFileURL.path
+            if isCaseSensitive(directory: url.deletingLastPathComponent()) {
+                return std
+            }
+            return std.lowercased()
+        }
+
+        let sourcePathSet = Set(urls.map { canonicalKey(for: $0) })
         let sortedURLs = urls
         var proposedDestinations: [String: Int] = [:]
         var regexError: String?
@@ -134,8 +156,7 @@ package enum BatchRenameEngine {
         for (index, url) in sortedURLs.enumerated() {
             let parentURL = url.deletingLastPathComponent()
             let originalName = url.lastPathComponent
-            var isDir: ObjCBool = false
-            let isDirectory = fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+            let isDirectory = Self.isActualDirectory(at: url.path)
             let ext = isDirectory ? "" : url.pathExtension
             let stem: String = {
                 if ext.isEmpty { return originalName }
@@ -146,11 +167,13 @@ package enum BatchRenameEngine {
             let counterStr = String(format: "%0\(padding)d", counterValue)
             let parentName = parentURL.lastPathComponent
 
-            var baseName = rule.pattern
-                .replacingOccurrences(of: "[N]", with: stem)
-                .replacingOccurrences(of: "[E]", with: ext)
-                .replacingOccurrences(of: "[C]", with: counterStr)
-                .replacingOccurrences(of: "[P]", with: parentName)
+            var baseName = expandPattern(
+                rule.pattern,
+                stem: stem,
+                ext: ext,
+                counter: counterStr,
+                parent: parentName
+            )
 
             baseName = rule.prefix + baseName + rule.suffix
 
@@ -176,15 +199,10 @@ package enum BatchRenameEngine {
             let trimmedExtOverride = rule.extensionOverride
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            let finalExt: String
-            if !trimmedExtOverride.isEmpty {
-                finalExt = trimmedExtOverride
-            } else {
-                finalExt = ext
-            }
+            let finalExt = !trimmedExtOverride.isEmpty ? trimmedExtOverride : ext
 
             let proposedName: String
-            if finalExt.isEmpty || rule.pattern.contains("[E]") && trimmedExtOverride.isEmpty {
+            if finalExt.isEmpty || (rule.pattern.contains("[E]") && trimmedExtOverride.isEmpty) {
                 proposedName = baseName
             } else {
                 proposedName = "\(baseName).\(finalExt)"
@@ -202,7 +220,7 @@ package enum BatchRenameEngine {
                 }
             }
 
-            proposedDestinations[destURL.standardizedFileURL.path, default: 0] += 1
+            proposedDestinations[canonicalKey(for: destURL), default: 0] += 1
             drafts.append((url, originalName, proposedName, destURL, conflict))
         }
 
@@ -210,12 +228,12 @@ package enum BatchRenameEngine {
         return drafts.map { draft in
             let changed = draft.original != draft.proposed
             var conflict = draft.baseConflict
-            let destKey = draft.destURL.standardizedFileURL.path
+            let destKey = canonicalKey(for: draft.destURL)
 
             if conflict == nil && (proposedDestinations[destKey] ?? 0) > 1 {
                 conflict = "Duplicate target name"
             }
-            if conflict == nil && changed && !sourcePathSet.contains(destKey) && fm.fileExists(atPath: destKey) {
+            if conflict == nil && changed && !sourcePathSet.contains(destKey) && Self.entryExists(at: draft.destURL.path, fm: fm) {
                 conflict = "File already exists"
             }
 
@@ -228,6 +246,60 @@ package enum BatchRenameEngine {
                 changed: changed
             )
         }
+    }
+
+    /// Single-pass scanner for `[N]`, `[E]`, `[C]`, and `[P]` so substituted filenames
+    /// containing literal token text are never re-expanded.
+    private static func expandPattern(
+        _ pattern: String,
+        stem: String,
+        ext: String,
+        counter: String,
+        parent: String
+    ) -> String {
+        var out = ""
+        out.reserveCapacity(pattern.count)
+        var i = pattern.startIndex
+        while i < pattern.endIndex {
+            let remaining = pattern[i...]
+            if remaining.hasPrefix("[N]") {
+                out.append(stem)
+                i = pattern.index(i, offsetBy: 3)
+            } else if remaining.hasPrefix("[E]") {
+                out.append(ext)
+                i = pattern.index(i, offsetBy: 3)
+            } else if remaining.hasPrefix("[C]") {
+                out.append(counter)
+                i = pattern.index(i, offsetBy: 3)
+            } else if remaining.hasPrefix("[P]") {
+                out.append(parent)
+                i = pattern.index(i, offsetBy: 3)
+            } else {
+                out.append(pattern[i])
+                i = pattern.index(after: i)
+            }
+        }
+        return out
+    }
+
+    private static func isActualDirectory(at path: String) -> Bool {
+        #if canImport(Darwin)
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFDIR
+        #else
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+        #endif
+    }
+
+    private static func entryExists(at path: String, fm: FileManager) -> Bool {
+        #if canImport(Darwin)
+        var st = stat()
+        return lstat(path, &st) == 0
+        #else
+        return fm.fileExists(atPath: path)
+        #endif
     }
 
     package static func apply(_ items: [BatchRenamePreviewItem]) throws -> BatchRenameRecord {
@@ -270,18 +342,18 @@ package enum BatchRenameEngine {
             throw error
         }
 
-        var completed: [(original: URL, target: URL)] = []
+        var completed: [(temp: URL, original: URL, target: URL)] = []
         do {
             for item in staged {
                 try fm.moveItem(at: item.temp, to: item.target)
-                completed.append((item.original, item.target))
+                completed.append(item)
             }
         } catch {
-            // Roll back phase 2 and remaining phase 1 items.
+            // Two-phase rollback: return completed targets to temps first so cyclic swaps never collide.
             for done in completed.reversed() {
-                try? fm.moveItem(at: done.target, to: done.original)
+                try? fm.moveItem(at: done.target, to: done.temp)
             }
-            for item in staged.dropFirst(completed.count).reversed() {
+            for item in staged.reversed() {
                 try? fm.moveItem(at: item.temp, to: item.original)
             }
             throw error

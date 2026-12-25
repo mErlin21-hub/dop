@@ -115,6 +115,7 @@ struct SettingsView: View {
                 .listStyle(.sidebar)
                 .frame(width: 180)
                 .background(Color(NSColor.windowBackgroundColor))
+                .accessibilityIdentifier("settings.sidebar")
                 Spacer()
             }
             .frame(minWidth: 180, maxWidth: 220)
@@ -523,7 +524,7 @@ struct SettingsView: View {
                 Section(header: Text("Scripting & Shell Automation")) {
                     Text("Button bar slots and file type rules run shell templates via CommandEngineActor with token expansion ({f}, {F}, {p}, {P}, {s}, {d}, {v:name}).")
                         .font(.caption)
-                    Text("ScriptingBridgeActor supports executing AppleScript, JXA, and shell scripts. DOpus.sdef is bundled inside DOpus.app/Contents/Resources/.")
+                    Text("DOpus exposes AppleScript commands via DOpus.sdef (copy files, move files, delete files, make directory, navigate, search files) handled natively by DOpus.app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -540,12 +541,16 @@ struct SettingsView: View {
                 Text("Keyboard Shortcuts")
                     .font(.title2.weight(.semibold))
                 Spacer()
-                Button("Reset All") { KeyBindingsStore.shared.resetToDefaults() }
+                Button("Reset All") {
+                    recordingCommand = nil
+                    shortcutWarning = nil
+                    KeyBindingsStore.shared.resetToDefaults()
+                }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.red)
             }
 
-            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab, ⌘T, ⌘W, and ⌘1–9 are reserved and cannot be reassigned.")
+            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab, ⌘T, ⌘W, ⌘B, ⌘D, ⌘I, ⌘K, ⌘⇧R, ⌘⇧., ⌘,, ⌘⇧/, ⇧Space, Esc, and ⌘1–9 are reserved.")
                 .foregroundStyle(.secondary)
                 .font(.caption)
 
@@ -626,6 +631,13 @@ private struct KeyRecorderView: View {
                     .font(.system(.body, design: .monospaced))
                 Button("Record") { startRecording() }
                     .buttonStyle(.borderless)
+                Button("Clear") {
+                    warningMessage = nil
+                    store.setBinding(nil, for: command)
+                }
+                .buttonStyle(.borderless)
+                .disabled(currentBinding == nil)
+                .foregroundStyle(.secondary)
                 Button("Reset") {
                     warningMessage = nil
                     store.setBinding(command.defaultBinding, for: command)
@@ -654,7 +666,8 @@ private struct KeyRecorderView: View {
         recordingCommand = command
         removeMonitor()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard recordingCommand == command else { return event }
+            guard recordingCommand == command,
+                  event.window === NSApp.keyWindow else { return event }
             if event.keyCode == 53 {   // Esc = cancel
                 stopRecording()
                 return nil

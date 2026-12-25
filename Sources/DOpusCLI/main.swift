@@ -30,19 +30,28 @@ struct DOpusCLI {
             }
 
         case "open":
-            let positional = args.dropFirst().filter { !$0.hasPrefix("--") }
+            let rest = Array(args.dropFirst())
+            let positional = positionalWithoutFlagValues(rest, flagsWithValues: ["--select"])
             guard let left = positional.first else {
                 fputs("Usage: dopus open <left-path> [right-path] [--select <name>]\n", stderr)
                 exit(2)
             }
-            let selectName = flagValue("--select", in: args)
+            let selectName = flagValue("--select", in: rest)
             do {
                 var params = ["pane": "left", "path": expand(left)]
                 if let selectName { params["select"] = selectName }
-                _ = try DOpusIPCClient.send(IPCRequest(action: "navigate", params: params))
+                let leftResp = try DOpusIPCClient.send(IPCRequest(action: "navigate", params: params))
+                guard leftResp.ok else {
+                    fputs("Error: \(leftResp.message ?? "navigate left failed")\n", stderr)
+                    exit(1)
+                }
                 if positional.count >= 2 {
-                    let right = positional[positional.index(after: positional.startIndex)]
-                    _ = try DOpusIPCClient.send(IPCRequest(action: "navigate", params: ["pane": "right", "path": expand(right)]))
+                    let right = positional[1]
+                    let rightResp = try DOpusIPCClient.send(IPCRequest(action: "navigate", params: ["pane": "right", "path": expand(right)]))
+                    guard rightResp.ok else {
+                        fputs("Error: \(rightResp.message ?? "navigate right failed")\n", stderr)
+                        exit(1)
+                    }
                 }
             } catch {
                 fputs("Error: \(error.localizedDescription)\n", stderr)
@@ -56,7 +65,11 @@ struct DOpusCLI {
                 exit(2)
             }
             do {
-                _ = try DOpusIPCClient.send(IPCRequest(action: "quickLook", paths: paths))
+                let resp = try DOpusIPCClient.send(IPCRequest(action: "quickLook", paths: paths))
+                guard resp.ok else {
+                    fputs("Error: \(resp.message ?? "quicklook failed")\n", stderr)
+                    exit(1)
+                }
             } catch {
                 fputs("Error: \(error.localizedDescription)\n", stderr)
                 exit(1)
@@ -123,13 +136,18 @@ struct DOpusCLI {
 
         case "search":
             let rest = Array(args.dropFirst())
-            guard let query = rest.first(where: { !$0.hasPrefix("--") }) else {
+            let positional = positionalWithoutFlagValues(rest, flagsWithValues: ["--in", "--mode", "--limit"])
+            guard let query = positional.first, !query.isEmpty else {
                 fputs("Usage: dopus search <query> [--in <dir>] [--mode spotlight|content] [--limit <n>]\n", stderr)
                 exit(2)
             }
             let scope = URL(fileURLWithPath: expand(flagValue("--in", in: rest) ?? "~"))
             let mode = flagValue("--mode", in: rest) ?? "spotlight"
-            let limit = Int(flagValue("--limit", in: rest) ?? "100") ?? 100
+            guard mode == "spotlight" || mode == "content" else {
+                fputs("Invalid search mode '\(mode)'. Expected 'spotlight' or 'content'.\n", stderr)
+                exit(2)
+            }
+            let limit = max(1, Int(flagValue("--limit", in: rest) ?? "100") ?? 100)
             let actor = SearchActor()
             var out: [[String: Any]] = []
             do {
@@ -175,6 +193,11 @@ struct DOpusCLI {
                 case "create":
                     guard rest.count >= 3 else {
                         fputs("Missing source paths.\n", stderr)
+                        exit(2)
+                    }
+                    let detected = ArchiveActor.detectFormat(for: archiveURL)
+                    guard detected == nil || detected == .zip else {
+                        fputs("Archive creation currently supports .zip only.\n", stderr)
                         exit(2)
                     }
                     let sources = rest.dropFirst(2).map { URL(fileURLWithPath: expand($0)) }
@@ -234,7 +257,8 @@ struct DOpusCLI {
     }
 
     private static func expand(_ path: String) -> String {
-        (path as NSString).expandingTildeInPath
+        let expanded = (path as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded).standardizedFileURL.path
     }
 
     private static func flagValue(_ flag: String, in args: [String]) -> String? {

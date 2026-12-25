@@ -245,6 +245,9 @@ package actor ArchiveActor {
                     at: target.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
+                if fileManager.fileExists(atPath: target.path) {
+                    try fileManager.removeItem(at: target)
+                }
                 do {
                     _ = try archive.extract(
                         entry,
@@ -265,13 +268,17 @@ package actor ArchiveActor {
             throw ArchiveError.cannotCreateArchive
         }
 
-        if fileManager.fileExists(atPath: destinationURL.path) {
-            try fileManager.removeItem(at: destinationURL)
+        let parentDir = destinationURL.deletingLastPathComponent()
+        let tempURL = parentDir.appendingPathComponent(".dopus-zip-\(UUID().uuidString).tmp")
+        defer {
+            if fileManager.fileExists(atPath: tempURL.path) {
+                try? fileManager.removeItem(at: tempURL)
+            }
         }
 
         let archive: ZIPFoundation.Archive
         do {
-            archive = try ZIPFoundation.Archive(url: destinationURL, accessMode: .create)
+            archive = try ZIPFoundation.Archive(url: tempURL, accessMode: .create)
         } catch {
             throw ArchiveError.cannotCreateArchive
         }
@@ -280,13 +287,21 @@ package actor ArchiveActor {
             try addSource(source, to: archive, rootName: source.lastPathComponent)
         }
 
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            _ = try fileManager.replaceItemAt(destinationURL, withItemAt: tempURL)
+        } else {
+            try fileManager.moveItem(at: tempURL, to: destinationURL)
+        }
+
         logger.debug("successfully created zip archive: \(destinationURL.path)")
     }
 
     private func addSource(_ source: URL, to archive: ZIPFoundation.Archive, rootName: String) throws {
         let baseURL = source.deletingLastPathComponent()
         var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir) else { return }
+        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir) else {
+            throw ArchiveError.cannotCreateArchive
+        }
 
         if isDir.boolValue {
             let rootDirPath = rootName.hasSuffix("/") ? rootName : rootName + "/"
@@ -295,7 +310,7 @@ package actor ArchiveActor {
             let enumerator = fileManager.enumerator(
                 at: source,
                 includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
+                options: []
             )
             let sourcePrefix = source.standardizedFileURL.path + "/"
 
@@ -324,10 +339,31 @@ package actor ArchiveActor {
     private static func runProcess(executable: String, arguments: [String]) async throws -> ProcessResult {
         final class ProcessBox: @unchecked Sendable {
             let process = Process()
+            private let lock = NSLock()
+            private var cancelled = false
+
+            func startOrCancel() throws -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if cancelled { return false }
+                try process.run()
+                return true
+            }
+
+            func cancel() {
+                lock.lock()
+                cancelled = true
+                let running = process.isRunning
+                lock.unlock()
+                if running {
+                    process.terminate()
+                }
+            }
         }
         let box = ProcessBox()
         box.process.executableURL = URL(fileURLWithPath: executable)
         box.process.arguments = arguments
+        box.process.standardInput = FileHandle.nullDevice
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
@@ -343,7 +379,10 @@ package actor ArchiveActor {
                     let errBox = DataBox()
 
                     do {
-                        try box.process.run()
+                        guard try box.startOrCancel() else {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
                     } catch {
                         continuation.resume(throwing: error)
                         return
@@ -371,9 +410,7 @@ package actor ArchiveActor {
                 }
             }
         } onCancel: {
-            if box.process.isRunning {
-                box.process.terminate()
-            }
+            box.cancel()
         }
     }
 
@@ -394,7 +431,7 @@ package actor ArchiveActor {
         let lines = output.split(separator: "\n", omittingEmptySubsequences: true)
 
         for line in lines {
-            let path = String(line).trimmingCharacters(in: .whitespaces)
+            let path = String(line).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
             guard !path.isEmpty else { continue }
 
             let isDir = path.hasSuffix("/")
@@ -465,6 +502,7 @@ package actor ArchiveActor {
         let blocks = body.components(separatedBy: "\n\n")
 
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
         for block in blocks {

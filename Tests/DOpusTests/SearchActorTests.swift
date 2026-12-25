@@ -155,4 +155,42 @@ final class SearchActorTests: XCTestCase {
             XCTAssertTrue(predicate.predicateFormat.contains("LIKE[cd]"))
         }
     }
+
+    func testSearchContentSkipsBinaryFilesWithNulBytes() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("binary")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let binURL = root.appendingPathComponent("blob.bin")
+        var binData = Data("prefix needle ".utf8)
+        binData.append(0x00)
+        binData.append(Data("suffix".utf8))
+        try binData.write(to: binURL)
+
+        let textURL = root.appendingPathComponent("note.txt")
+        write("clean needle line\n", to: textURL)
+
+        var matches: [SearchMatch] = []
+        for try await match in actor.searchContent(pattern: "needle", in: root) {
+            matches.append(match)
+        }
+
+        XCTAssertEqual(matches.map(\.file.name), ["note.txt"])
+    }
+
+    func testSearchSpotlightCompletesOffMainRunLoop() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("spotlight-queue")
+        defer { try? FileManager.default.removeItem(at: root) }
+        write("sample", to: root.appendingPathComponent("dopus-probe.txt"))
+
+        let finished = try await Task.detached {
+            var count = 0
+            for try await _ in actor.searchSpotlight(query: "dopus-probe-unlikely-xyz", in: root) {
+                count += 1
+            }
+            return count >= 0
+        }.value
+        XCTAssertTrue(finished)
+    }
 }

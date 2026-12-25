@@ -5,7 +5,11 @@ Native macOS rewrite of a dual-pane file manager, built with Swift and SwiftUI.
 ## Quick Start
 
 - Build: `make debug` (or `swift build --scratch-path ~/Library/Caches/DOpus/build`)
-- Test: `make test` (or `swift test --scratch-path ~/Library/Caches/DOpus/build`)
+- Test (unit): `make test` (or `swift test --scratch-path ~/Library/Caches/DOpus/build`)
+- Test (live app E2E sandbox): `make e2e` — runs `/Applications/DOpus.app` on invented `/tmp` fixtures with zero changes to real files, preferences, or iCloud sync
+- Test (XCUITest GUI clicks & keystrokes): `make ui-test` — drives real UI interactions in `/tmp` sandbox fixtures
+- Test (App Sandbox audit): `make sandbox-audit` — probes a separate `com.apple.security.app-sandbox` bundle without affecting `/Applications/DOpus.app`
+- Interactive sandbox playground: `make sandbox` — opens DOpus pointed at disposable invented folders
 - Build note: builds stage under `~/Library/Caches/DOpus/build` to avoid iCloud Drive metadata breaking codesign.
 - Run app: `./scripts/run-app.sh` (or `make run`)
 - Optional debug run (bridge/logging enabled): `./scripts/run-app.sh --debug`

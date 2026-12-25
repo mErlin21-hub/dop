@@ -19,6 +19,14 @@ import OSLog
         operations.contains { if case .running = $0.state { return true }; return false }
     }
 
+    package var hasFailures: Bool {
+        operations.contains { if case .failed = $0.state { return true }; return false }
+    }
+
+    package var hasOutput: Bool {
+        operations.contains { !$0.output.isEmpty }
+    }
+
     package var firstRunning: FileOperation? {
         operations.first { if case .running = $0.state { return true }; return false }
     }
@@ -92,11 +100,11 @@ import OSLog
     }
 
     package func dismissDone() {
-        let done = operations.filter { $0.state.isTerminal }.map(\.id)
-        done.forEach {
-            autoDismissTasks[$0]?.cancel()
-            autoDismissTasks.removeValue(forKey: $0)
-            tasks.removeValue(forKey: $0)
+        let done = Set(operations.filter { $0.state.isTerminal }.map(\.id))
+        for id in done {
+            autoDismissTasks[id]?.cancel()
+            autoDismissTasks.removeValue(forKey: id)
+            tasks.removeValue(forKey: id)
         }
         operations.removeAll { done.contains($0.id) }
     }

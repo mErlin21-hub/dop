@@ -7,7 +7,7 @@ struct OperationsDrawer: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 1) {
+            LazyVStack(spacing: 1) {
                 ForEach(queue.operations) { op in
                     OperationCard(op: op, onCancel: { queue.cancel(id: op.id) },
                                   onDismiss: { queue.dismiss(id: op.id) })
@@ -137,7 +137,7 @@ private struct OperationCard: View {
 
                 if showOutput {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 1) {
+                        LazyVStack(alignment: .leading, spacing: 1) {
                             ForEach(op.output.indices, id: \.self) { i in
                                 Text(op.output[i])
                                     .font(.system(size: 11, design: .monospaced))

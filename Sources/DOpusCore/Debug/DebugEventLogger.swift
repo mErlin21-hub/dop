@@ -14,14 +14,14 @@ package actor DebugEventLogger {
     }
 
     package func log(category: String, action: String, payload: [String: String] = [:]) async {
-        // Always emit to the system log — visible in Console.app and `log stream`
-        // regardless of DebugRuntime. Dynamic strings are marked .public so they
-        // appear unredacted in development builds.
+        guard DebugRuntime.enabled else {
+            return
+        }
+
+        // Emit to system log when debug runtime is enabled.
         let payloadStr = payload.isEmpty ? "" : " " + payload.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         let msg = action + payloadStr
         Logger(subsystem: "com.rvandlik.dopus", category: category).info("\(msg, privacy: .public)")
-
-        guard DebugRuntime.enabled else { return }
 
         var event: [String: Any] = [
             "ts": iso8601.string(from: Date()),
@@ -60,10 +60,20 @@ package actor DebugEventLogger {
         return logURL.path
     }
 
+    private static let maxLogBytes: UInt64 = 5 * 1024 * 1024
+
     private func appendLine(_ data: Data) {
         let newline = Data([0x0A])
 
         if FileManager.default.fileExists(atPath: logURL.path) {
+            if let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path)[.size] as? NSNumber)?.uint64Value,
+               size > Self.maxLogBytes {
+                var rotated = Data()
+                rotated.append(data)
+                rotated.append(newline)
+                try? rotated.write(to: logURL, options: .atomic)
+                return
+            }
             guard let handle = try? FileHandle(forWritingTo: logURL) else { return }
             defer { try? handle.close() }
             do {

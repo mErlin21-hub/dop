@@ -40,7 +40,7 @@ package struct FileInspection: Sendable {
 
 package enum FileInspectorService {
     package static func inspect(_ url: URL, calculateFolderSize: Bool = true) async throws -> FileInspection {
-        try await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let fm = FileManager.default
             var keys: Set<URLResourceKey> = [
@@ -102,13 +102,23 @@ package enum FileInspectorService {
                 tags: tags,
                 extendedAttributes: xattrs
             )
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     package static func folderSize(at url: URL) async throws -> (bytes: Int64, fileCount: Int) {
-        try await Task.detached(priority: .utility) {
+        let task = Task.detached(priority: .utility) {
             try Self.computeFolderSizeSync(at: url)
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private static func computeFolderSizeSync(at url: URL) throws -> (bytes: Int64, fileCount: Int) {
@@ -140,8 +150,32 @@ package enum FileInspectorService {
         return (totalBytes, fileCount)
     }
 
+    package static func sha256(for url: URL) async throws -> String {
+        let task = Task.detached(priority: .userInitiated) {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+
+            var sha = SHA256()
+            let chunkSize = 1024 * 1024
+
+            while true {
+                try Task.checkCancellation()
+                let chunk = try handle.read(upToCount: chunkSize)
+                guard let chunk, !chunk.isEmpty else { break }
+                sha.update(data: chunk)
+            }
+
+            return sha.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
     package static func computeHashes(for url: URL) async throws -> (sha256: String, md5: String) {
-        try await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) {
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
 
@@ -160,7 +194,12 @@ package enum FileInspectorService {
             let shaHex = sha.finalize().map { String(format: "%02x", $0) }.joined()
             let md5Hex = md5.finalize().map { String(format: "%02x", $0) }.joined()
             return (shaHex, md5Hex)
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     package static func setPermissions(_ mode: Int, on url: URL) throws {

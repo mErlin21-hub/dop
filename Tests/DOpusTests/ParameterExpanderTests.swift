@@ -175,4 +175,46 @@ final class ParameterExpanderTests: XCTestCase {
         let expanded = try ParameterExpander.expand(template: template, context: ctx)
         XCTAssertEqual(expanded, "echo {r:ignored} first report report")
     }
+
+    // MARK: - Shell escaping
+
+    func testShellEscapeQuotesUnquotedMetacharacters() throws {
+        let ctx = context(selected: [
+            makeEntry("/tmp/src/my file; $(id) `uname`.txt")
+        ])
+        let result = try ParameterExpander.expand(
+            template: "cat {p}",
+            context: ctx,
+            shellEscape: true
+        )
+        XCTAssertEqual(result, "cat '/tmp/src/my file; $(id) `uname`.txt'")
+    }
+
+    func testShellEscapeInsideDoubleQuotesEscapesSpecialChars() throws {
+        let ctx = context(selected: [
+            makeEntry("/tmp/src/a\"$b`c\\d.txt")
+        ])
+        let result = try ParameterExpander.expand(
+            template: "echo \"{f}\"",
+            context: ctx,
+            shellEscape: true
+        )
+        XCTAssertEqual(result, "echo \"a\\\"\\$b\\`c\\\\d.txt\"")
+    }
+
+    func testShellEscapeDoesNotDoubleQuoteMultiFileTokens() throws {
+        let ctx = context(selected: [
+            makeEntry("/tmp/src/one two.txt"),
+            makeEntry("/tmp/src/three.txt")
+        ])
+        let result = try ParameterExpander.expand(
+            template: "zip {F} {P}",
+            context: ctx,
+            shellEscape: true
+        )
+        XCTAssertEqual(
+            result,
+            "zip \"one two.txt\" \"three.txt\" \"/tmp/src/one two.txt\" \"/tmp/src/three.txt\""
+        )
+    }
 }

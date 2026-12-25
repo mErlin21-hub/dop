@@ -17,19 +17,19 @@ struct TabBarView: View {
                         isPaneActive: isPaneActive,
                         canClose: tabs.tabs.count > 1,
                         onSelect: {
-                            onActivate()
                             tabs.switchToTab(idx)
+                            onActivate()
                         },
                         onClose: {
-                            onActivate()
                             tabs.closeTab(at: idx)
+                            onActivate()
                         }
                     )
                 }
 
                 Button(action: {
-                    onActivate()
                     tabs.newTab()
+                    onActivate()
                 }) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .semibold))

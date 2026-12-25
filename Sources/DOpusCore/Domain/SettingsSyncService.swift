@@ -154,6 +154,7 @@ package final class SettingsSyncService {
     private var watchSource: (any DispatchSourceFileSystemObject)?
     private var notificationObserver: (any NSObjectProtocol)?
     private var exportDebounceTask: Task<Void, Never>?
+    private var importDebounceTask: Task<Void, Never>?
     private var lastSyncedPayload: Data?
     /// Prevents an import from immediately triggering a re-export back to cloud.
     private var isApplyingCloudChanges = false
@@ -164,12 +165,16 @@ package final class SettingsSyncService {
 
     package func startSync() {
         stopSync()
-        if cloudURL == nil {
-            Logger.sync.warning("iCloud Drive not available — settings sync disabled")
-        } else {
-            ensureCloudDirectory()
-            Logger.sync.info("starting iCloud settings sync")
+        guard !DOpusSandbox.isICloudSyncDisabled else {
+            Logger.sync.info("iCloud settings sync disabled in sandbox mode")
+            return
         }
+        guard cloudURL != nil else {
+            Logger.sync.warning("iCloud Drive not available — settings sync disabled")
+            return
+        }
+        ensureCloudDirectory()
+        Logger.sync.info("starting iCloud settings sync")
         importFromCloudIfNewer()
         startWatchingCloudDir()
 
@@ -187,6 +192,8 @@ package final class SettingsSyncService {
     package func stopSync() {
         exportDebounceTask?.cancel()
         exportDebounceTask = nil
+        importDebounceTask?.cancel()
+        importDebounceTask = nil
         watchSource?.cancel()
         watchSource = nil
         if let obs = notificationObserver {
@@ -227,7 +234,9 @@ package final class SettingsSyncService {
             try output.write(to: url, options: .atomic)
             lastSyncedPayload = output
             if let writtenMod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                isApplyingCloudChanges = true
                 defaults.set(writtenMod, forKey: "_dopus.lastCloudImport")
+                isApplyingCloudChanges = false
             }
             Logger.sync.info("exported settings → \(url.lastPathComponent, privacy: .public)")
         } catch {
@@ -251,6 +260,7 @@ package final class SettingsSyncService {
                             .contentModificationDate ?? .distantPast
         let lastImport = defaults.object(forKey: "_dopus.lastCloudImport") as? Date ?? .distantPast
         guard cloudMod > lastImport else {
+            lastSyncedPayload = encodeSnapshot(snapshot)
             Logger.sync.info("skipped import — local settings are current")
             return
         }
@@ -308,8 +318,19 @@ package final class SettingsSyncService {
             queue: .main
         )
         source.setEventHandler { [weak self] in
-            Logger.sync.info("iCloud dir changed — checking for updated settings")
-            Task { @MainActor in self?.importFromCloudIfNewer() }
+            Task { @MainActor [weak self] in
+                guard let self, let src = self.watchSource, !src.isCancelled else { return }
+                self.importDebounceTask?.cancel()
+                self.importDebounceTask = Task { @MainActor [weak self] in
+                    do {
+                        try await Task.sleep(for: .milliseconds(400))
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    self?.importFromCloudIfNewer()
+                }
+            }
         }
         source.setCancelHandler { close(fd) }
         source.resume()

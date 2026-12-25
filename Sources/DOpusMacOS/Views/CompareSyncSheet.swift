@@ -25,6 +25,7 @@ struct CompareSyncSheet: View {
     @State private var verifyChecksum = false
     @State private var isComparing = false
     @State private var errorMessage: String?
+    @State private var compareTask: Task<Void, Never>?
 
     private var filteredEntries: [CompareEntry] {
         switch filter {
@@ -64,7 +65,12 @@ struct CompareSyncSheet: View {
             footer
         }
         .frame(minWidth: 800, minHeight: 520)
-        .task { await runCompare() }
+        .accessibilityIdentifier("sheet.compare")
+        .onAppear { scheduleCompare() }
+        .onDisappear {
+            compareTask?.cancel()
+            compareTask = nil
+        }
     }
 
     private var header: some View {
@@ -104,13 +110,13 @@ struct CompareSyncSheet: View {
 
             Toggle("Verify SHA-256", isOn: $verifyChecksum)
                 .onChange(of: verifyChecksum) { _, _ in
-                    Task { await runCompare() }
+                    scheduleCompare()
                 }
 
             Spacer()
 
             Button {
-                Task { await runCompare() }
+                scheduleCompare()
             } label: {
                 Label("Re-compare", systemImage: "arrow.clockwise")
             }
@@ -257,23 +263,33 @@ struct CompareSyncSheet: View {
         .padding(.vertical, 10)
     }
 
-    private var diffCount: Int {
-        entries.filter { $0.status != .identical }.count
-    }
-
-    private func runCompare() async {
-        isComparing = true
-        errorMessage = nil
-        do {
-            entries = try await DirectoryCompareEngine.compare(
-                leftDir: leftDir,
-                rightDir: rightDir,
-                includeHidden: includeHidden,
-                verifyChecksum: verifyChecksum
-            )
-        } catch {
-            errorMessage = error.localizedDescription
+    private func scheduleCompare() {
+        compareTask?.cancel()
+        let left = leftDir
+        let right = rightDir
+        let hidden = includeHidden
+        let checksum = verifyChecksum
+        compareTask = Task {
+            isComparing = true
+            errorMessage = nil
+            do {
+                let result = try await DirectoryCompareEngine.compare(
+                    leftDir: left,
+                    rightDir: right,
+                    includeHidden: hidden,
+                    verifyChecksum: checksum
+                )
+                guard !Task.isCancelled else { return }
+                entries = result
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+            }
+            if !Task.isCancelled {
+                isComparing = false
+            }
         }
-        isComparing = false
     }
 }

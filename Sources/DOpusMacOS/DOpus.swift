@@ -12,7 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = AppIconRenderer.makeNSImage(size: 512)
             // Enable OS-level window frame autosave (size + position across launches).
             if let win = NSApp.windows.first {
-                win.setFrameAutosaveName("DOpus.MainWindow")
+                if !DOpusSandbox.isEnabled {
+                    win.setFrameAutosaveName("DOpus.MainWindow")
+                }
                 // Allow fullscreen — required when the app runs as a plain binary
                 // without a signed .app bundle, which otherwise omits this behaviour.
                 win.collectionBehavior.insert(.fullScreenPrimary)
@@ -33,7 +35,7 @@ struct DOpusApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        WindowGroup {
+        Window("DOpus", id: "main") {
             ContentView()
         }
         .defaultSize(width: 1200, height: 780)
@@ -54,6 +56,7 @@ struct DOpusApp: App {
                 Button("Batch Rename…") {
                     NotificationCenter.default.post(name: .dopusOpenBatchRename, object: nil)
                 }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Get Info") {
                     NotificationCenter.default.post(name: .dopusOpenInspector, object: nil)
                 }
@@ -74,7 +77,7 @@ struct DOpusApp: App {
         Window("DOpus Help", id: "dopus-help") {
             HelpView()
         }
-        .defaultSize(width: 800, height: 560)
+        .defaultSize(width: 920, height: 640)
 
         Settings {
             SettingsView()

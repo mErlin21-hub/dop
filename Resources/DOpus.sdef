@@ -1,33 +1,72 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
 <dictionary title="DOpus Scripting">
+    <suite name="Standard Suite" code="????" description="Common classes and commands for all applications.">
+        <class name="application" code="capp" description="The application's top-level scripting object.">
+            <cocoa class="NSApplication"/>
+            <property name="name" code="pnam" type="text" access="r" description="The name of the application."/>
+            <property name="frontmost" code="pisf" type="boolean" access="r" description="Is this the active application?"/>
+            <property name="version" code="vers" type="text" access="r" description="The version number of the application."/>
+        </class>
+    </suite>
+
     <suite name="DOpus Suite" code="DOpS" description="Commands for DOpus file manager">
 
         <command name="copy files" code="DOpScopy" description="Copy selected files">
-            <parameter name="to" code="kfil" type="file" description="Destination folder"/>
+            <cocoa class="DOpusCopyFilesScriptCommand"/>
+            <parameter name="to" code="kfil" type="file" description="Destination folder">
+                <cocoa key="to"/>
+            </parameter>
+            <result type="text" description="Status message"/>
         </command>
 
         <command name="move files" code="DOpSmove" description="Move selected files">
-            <parameter name="to" code="kfil" type="file" description="Destination folder"/>
+            <cocoa class="DOpusMoveFilesScriptCommand"/>
+            <parameter name="to" code="kfil" type="file" description="Destination folder">
+                <cocoa key="to"/>
+            </parameter>
+            <result type="text" description="Status message"/>
         </command>
 
         <command name="delete files" code="DOpSdele" description="Delete selected files">
-            <parameter name="secure" code="scur" type="boolean" optional="yes" description="Securely delete"/>
+            <cocoa class="DOpusDeleteFilesScriptCommand"/>
+            <parameter name="secure" code="scur" type="boolean" optional="yes" description="Permanently delete instead of moving to Trash">
+                <cocoa key="secure"/>
+            </parameter>
+            <result type="text" description="Status message"/>
         </command>
 
         <command name="make directory" code="DOpSmkdi" description="Create new directory">
-            <parameter name="at path" code="kfil" type="file" description="Parent directory"/>
-            <parameter name="named" code="pnam" type="text" description="Directory name"/>
+            <cocoa class="DOpusMakeDirectoryScriptCommand"/>
+            <parameter name="at path" code="kfil" type="file" description="Parent directory">
+                <cocoa key="atPath"/>
+            </parameter>
+            <parameter name="named" code="pnam" type="text" description="Directory name">
+                <cocoa key="named"/>
+            </parameter>
+            <result type="text" description="Created directory path"/>
         </command>
 
         <command name="navigate" code="DOpSnavi" description="Navigate to path">
-            <parameter name="to" code="kfil" type="file" description="Target path"/>
-            <parameter name="pane" code="pane" type="integer" optional="yes" description="Pane number (1 or 2)"/>
+            <cocoa class="DOpusNavigateScriptCommand"/>
+            <parameter name="to" code="kfil" type="file" description="Target path">
+                <cocoa key="to"/>
+            </parameter>
+            <parameter name="pane" code="pane" type="integer" optional="yes" description="Pane number (1 or 2)">
+                <cocoa key="pane"/>
+            </parameter>
+            <result type="text" description="Status message"/>
         </command>
 
         <command name="search files" code="DOpSsrch" description="Search for files">
-            <parameter name="query" code="qury" type="text" description="Search query"/>
-            <parameter name="in" code="kfil" type="file" optional="yes" description="Search scope"/>
+            <cocoa class="DOpusSearchFilesScriptCommand"/>
+            <parameter name="query" code="qury" type="text" description="Search query">
+                <cocoa key="query"/>
+            </parameter>
+            <parameter name="in" code="kfil" type="file" optional="yes" description="Search scope">
+                <cocoa key="scope"/>
+            </parameter>
+            <result type="list of text" description="Matching file paths"/>
         </command>
 
     </suite>

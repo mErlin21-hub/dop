@@ -20,9 +20,12 @@ This page is optimized for coding agents to reduce search time.
 - Command execution: `CommandEngineActor.swift`
 - Archives: `ArchiveActor.swift`
 - Git status: `GitStatusActor.swift`
-- Scripting (AppleScript/JXA/shell): `ScriptingBridgeActor.swift`
 - Search & Spotlight: `SearchActor.swift`
 - Filesystem watcher: `WatcherActor.swift`
+
+## AppleScript & Automation (`Sources/DOpusMacOS/Commands/`)
+
+- Native `NSScriptCommand` handlers: `AppleScriptCommands.swift` (backed by `Resources/DOpus.sdef`)
 
 ## Models & Commands (`Sources/DOpusCore/`)
 
@@ -48,6 +51,7 @@ This page is optimized for coding agents to reduce search time.
 - Logger & runtime gate: `Sources/DOpusCore/Debug/AppLogger.swift`, `Sources/DOpusCore/Debug/DebugRuntime.swift`
 - Debug server & event log: `Sources/DOpusCore/Debug/DebugBridgeServer.swift`, `Sources/DOpusCore/Debug/DebugEventLogger.swift`
 - Test suites (`Tests/DOpusTests/`):
+  - `DOpusSandboxTests.swift`
   - `DOpusIPCTests.swift`
   - `DOpusTests.swift`
   - `ArchiveActorTests.swift`

@@ -1,8 +1,10 @@
 import Foundation
 import OSLog
+#if canImport(Darwin)
+import Darwin
+#endif
 #if os(macOS)
 import CoreServices
-import Darwin
 #endif
 
 /// Represents a line match from content search with surrounding context.
@@ -58,9 +60,11 @@ private struct FileIdentity: Hashable {
 
 /// Search actor supporting content-based recursive search and Spotlight queries.
 package actor SearchActor {
+    /// Skip files larger than 16 MB in recursive content search to prevent OOM.
+    package static let maxContentSearchFileBytes: Int64 = 16 * 1024 * 1024
+    private static let binaryProbeBytes = 8192
 
-    private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "search")
-    private let fileManager = FileManager.default
+    private nonisolated let logger = Logger(subsystem: "com.rvandlik.dopus", category: "search")
 
     package init() {}
 
@@ -86,7 +90,7 @@ package actor SearchActor {
                     )
 
                     var visited = Set<FileIdentity>()
-                    await self.searchDirectory(
+                    self.scanDirectory(
                         directory,
                         regex: regex,
                         options: options,
@@ -107,27 +111,28 @@ package actor SearchActor {
         }
     }
 
-    // MARK: - Private helpers
+    // MARK: - Nonisolated recursive helpers (keeps I/O off the actor executor)
 
-    private func searchDirectory(
+    private nonisolated func scanDirectory(
         _ url: URL,
         regex: NSRegularExpression,
         options: SearchOptions,
         visited: inout Set<FileIdentity>,
         continuation: AsyncThrowingStream<SearchMatch, Error>.Continuation
-    ) async {
+    ) {
         guard !Task.isCancelled else { return }
 
-        #if os(macOS)
-        if let id = fileIdentity(for: url.path) {
+        #if canImport(Darwin)
+        if let id = Self.fileIdentity(for: url.path) {
             if !visited.insert(id).inserted {
                 return
             }
         }
         #endif
 
+        let fm = FileManager.default
         do {
-            let contents = try fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+            let contents = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
 
             for item in contents {
                 guard !Task.isCancelled else { return }
@@ -139,16 +144,16 @@ package actor SearchActor {
                     continue
                 }
 
-                let itemIsSymlink = isSymlink(itemPath)
+                let itemIsSymlink = Self.isSymlink(itemPath, fm: fm)
                 if itemIsSymlink && !options.followSymlinks {
                     continue
                 }
 
                 var isDir: ObjCBool = false
-                guard fileManager.fileExists(atPath: itemPath, isDirectory: &isDir) else { continue }
+                guard fm.fileExists(atPath: itemPath, isDirectory: &isDir) else { continue }
 
                 if isDir.boolValue {
-                    await searchDirectory(
+                    scanDirectory(
                         item,
                         regex: regex,
                         options: options,
@@ -156,7 +161,7 @@ package actor SearchActor {
                         continuation: continuation
                     )
                 } else {
-                    await searchFile(item, regex: regex, options: options, continuation: continuation)
+                    scanFile(item, regex: regex, options: options, fm: fm, continuation: continuation)
                 }
             }
         } catch {
@@ -164,26 +169,40 @@ package actor SearchActor {
         }
     }
 
-    private func searchFile(
+    private nonisolated func scanFile(
         _ url: URL,
         regex: NSRegularExpression,
         options: SearchOptions,
+        fm: FileManager,
         continuation: AsyncThrowingStream<SearchMatch, Error>.Continuation
-    ) async {
+    ) {
         guard !Task.isCancelled else { return }
 
         do {
-            let content = try String(contentsOf: url, encoding: .utf8)
-            let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let attrs = try fm.attributesOfItem(atPath: url.path)
+            let fileType = attrs[.type] as? FileAttributeType
+            guard fileType == .typeRegular || fileType == .typeSymbolicLink else { return }
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            guard size <= Self.maxContentSearchFileBytes else { return }
 
-            let attrs = try fileManager.attributesOfItem(atPath: url.path)
-            let size = (attrs[.size] as? NSNumber) ?? 0
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let probe = try handle.read(upToCount: Self.binaryProbeBytes) ?? Data()
+            if probe.contains(0) { return } // Skip binary files
+            let rest = try handle.readToEnd() ?? Data()
+            var data = Data()
+            data.reserveCapacity(probe.count + rest.count)
+            data.append(probe)
+            data.append(rest)
+
+            guard let content = String(data: data, encoding: .utf8) else { return }
+            let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             let modDate = attrs[.modificationDate] as? Date
 
             let entry = FileEntry(
                 url: url,
                 isDirectory: false,
-                size: size.int64Value,
+                size: size,
                 modificationDate: modDate
             )
 
@@ -193,7 +212,7 @@ package actor SearchActor {
                 let matches = regex.matches(in: line, range: NSRange(location: 0, length: nsLine.length))
 
                 if !matches.isEmpty {
-                    let context = contextLines(around: lineIdx, in: lines, count: options.contextLines)
+                    let context = Self.contextLines(around: lineIdx, in: lines, count: options.contextLines)
                     let match = SearchMatch(
                         file: entry,
                         lineNumber: lineIdx + 1,
@@ -208,24 +227,20 @@ package actor SearchActor {
         }
     }
 
-    private func isSymlink(_ path: String) -> Bool {
-        do {
-            let attrs = try fileManager.attributesOfItem(atPath: path)
-            return (attrs[.type] as? String) == FileAttributeType.typeSymbolicLink.rawValue
-        } catch {
-            return false
-        }
+    private static func isSymlink(_ path: String, fm: FileManager) -> Bool {
+        guard let attrs = try? fm.attributesOfItem(atPath: path) else { return false }
+        return (attrs[.type] as? String) == FileAttributeType.typeSymbolicLink.rawValue
     }
 
-    #if os(macOS)
-    private func fileIdentity(for path: String) -> FileIdentity? {
+    #if canImport(Darwin)
+    private static func fileIdentity(for path: String) -> FileIdentity? {
         var st = stat()
         guard stat(path, &st) == 0 else { return nil }
         return FileIdentity(dev: st.st_dev, ino: st.st_ino)
     }
     #endif
 
-    private func contextLines(around lineIdx: Int, in lines: [String], count: Int) -> [String] {
+    private static func contextLines(around lineIdx: Int, in lines: [String], count: Int) -> [String] {
         guard count > 0, !lines.isEmpty else { return [] }
         var context: [String] = []
         let start = max(0, lineIdx - count)
@@ -263,39 +278,19 @@ package actor SearchActor {
         in scope: URL
     ) -> AsyncThrowingStream<FileEntry, Error> {
         AsyncThrowingStream { continuation in
-            let task = Task.detached(priority: .userInitiated) { [weak self] in
-                guard let self else {
-                    continuation.finish(throwing: CancellationError())
-                    return
-                }
-
-                await self.performSpotlightSearch(
-                    query: query,
+            let task = Task.detached(priority: .userInitiated) {
+                let session = SpotlightQuerySession(
+                    predicate: Self.makeSpotlightPredicate(query: query),
                     scope: scope,
                     continuation: continuation
                 )
-
+                await session.run(timeout: .seconds(5))
                 continuation.finish()
             }
             continuation.onTermination = { _ in
                 task.cancel()
             }
         }
-    }
-
-    private func performSpotlightSearch(
-        query: String,
-        scope: URL,
-        continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
-    ) async {
-        let session = await MainActor.run {
-            SpotlightQuerySession(
-                predicate: Self.makeSpotlightPredicate(query: query),
-                scope: scope,
-                continuation: continuation
-            )
-        }
-        await session.run(timeout: .seconds(5))
     }
 #else
     package nonisolated func searchSpotlight(
@@ -312,13 +307,23 @@ package actor SearchActor {
 }
 
 #if os(macOS)
-@MainActor
-private final class SpotlightQuerySession: NSObject {
+/// Runs `NSMetadataQuery` on a dedicated serial `OperationQueue` so Spotlight works
+/// identically in both the GUI app and headless CLI/MCP processes (without pumping main CFRunLoop).
+private final class SpotlightQuerySession: NSObject, @unchecked Sendable {
     private let mdQuery = NSMetadataQuery()
+    private let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "com.rvandlik.dopus.spotlight"
+        q.maxConcurrentOperationCount = 1
+        return q
+    }()
     private let continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
     private let notificationCenter = NotificationCenter.default
+    private let lock = NSLock()
     private var resumeContinuation: CheckedContinuation<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
     private var emittedPaths = Set<String>()
+    private var emittedCount = 0
     private var isFinished = false
 
     init(
@@ -330,17 +335,22 @@ private final class SpotlightQuerySession: NSObject {
         super.init()
         mdQuery.predicate = predicate
         mdQuery.searchScopes = [scope.path]
+        mdQuery.operationQueue = queue
     }
 
     func run(timeout: Duration) async {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (checked: CheckedContinuation<Void, Never>) in
+                lock.lock()
                 if isFinished || Task.isCancelled {
                     isFinished = true
+                    lock.unlock()
                     checked.resume()
                     return
                 }
                 resumeContinuation = checked
+                lock.unlock()
+
                 notificationCenter.addObserver(
                     self,
                     selector: #selector(handleUpdate(_:)),
@@ -353,37 +363,61 @@ private final class SpotlightQuerySession: NSObject {
                     name: .NSMetadataQueryDidFinishGathering,
                     object: mdQuery
                 )
-                mdQuery.start()
 
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: timeout)
+                queue.addOperation { [weak self] in
+                    guard let self else { return }
+                    self.lock.lock()
+                    let done = self.isFinished
+                    self.lock.unlock()
+                    if !done {
+                        self.mdQuery.start()
+                    }
+                }
+
+                let task = Task.detached { [weak self] in
+                    do {
+                        try await Task.sleep(for: timeout)
+                    } catch {
+                        return
+                    }
                     self?.finish()
                 }
+                lock.lock()
+                timeoutTask = task
+                lock.unlock()
             }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.finish()
-            }
+        } onCancel: { [weak self] in
+            self?.finish()
         }
     }
 
     @objc private func handleUpdate(_ notification: Notification) {
-        guard !isFinished else { return }
-        emitCurrentResults()
+        emitNewResults()
     }
 
     @objc private func handleFinish(_ notification: Notification) {
-        guard !isFinished else { return }
-        emitCurrentResults()
+        emitNewResults()
         finish()
     }
 
-    private func emitCurrentResults() {
+    private func emitNewResults() {
+        lock.lock()
+        if isFinished {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
         mdQuery.disableUpdates()
         defer { mdQuery.enableUpdates() }
 
+        let total = mdQuery.resultCount
+        let start = emittedCount
+        guard start < total else { return }
+        emittedCount = total
+
         let fileManager = FileManager.default
-        for i in 0..<mdQuery.resultCount {
+        for i in start..<total {
             guard let item = mdQuery.result(at: i) as? NSMetadataItem else { continue }
             guard let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
             guard emittedPaths.insert(path).inserted else { continue }
@@ -406,13 +440,24 @@ private final class SpotlightQuerySession: NSObject {
     }
 
     private func finish() {
-        guard !isFinished else { return }
+        lock.lock()
+        guard !isFinished else {
+            lock.unlock()
+            return
+        }
         isFinished = true
-        mdQuery.stop()
-        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidUpdate, object: mdQuery)
-        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidFinishGathering, object: mdQuery)
         let pending = resumeContinuation
         resumeContinuation = nil
+        let timer = timeoutTask
+        timeoutTask = nil
+        lock.unlock()
+
+        timer?.cancel()
+        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidUpdate, object: mdQuery)
+        notificationCenter.removeObserver(self, name: .NSMetadataQueryDidFinishGathering, object: mdQuery)
+        queue.addOperation { [self] in
+            self.mdQuery.stop()
+        }
         pending?.resume()
     }
 }

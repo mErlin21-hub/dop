@@ -13,17 +13,16 @@ DOpus is structured as a three-target SwiftPM package (`Package.swift`, Swift 6 
 - `Sources/DOpusCore/Domain/Actors/FileSystemActor.swift` — async directory listing, copy, move, rename, delete/trash, conflict policies, progress emission
 - `Sources/DOpusCore/Domain/Actors/CommandEngineActor.swift` — executes pane commands, shell templates (with `ParameterExpander`), and navigation actions
 - `Sources/DOpusCore/Domain/Actors/ArchiveActor.swift` — archive listing, selective extraction, and creation (ZIP via `ZIPFoundation`; `.tar*` and `.7z` via system tools on macOS)
-- `Sources/DOpusCore/Domain/Actors/GitStatusActor.swift` — batched `git status --porcelain` and repo-root mapping
-- `Sources/DOpusCore/Domain/Actors/ScriptingBridgeActor.swift` — AppleScript, JXA, and shell command execution
-- `Sources/DOpusCore/Domain/Actors/SearchActor.swift` — recursive content search and Spotlight (`MDQuery`) integration
+- `Sources/DOpusCore/Domain/Actors/GitStatusActor.swift` — batched `git status --porcelain=v1 -z` and repo-root mapping
+- `Sources/DOpusCore/Domain/Actors/SearchActor.swift` — recursive content search (literal/regex, binary skip, 16 MB cap) and Spotlight (`NSMetadataQuery` on dedicated serial `OperationQueue`) integration
 - `Sources/DOpusCore/Domain/Actors/WatcherActor.swift` — filesystem change monitoring
 
 ### Models, Commands, and Services
 
-- Models: `FileEntry`, `CopyProgress`, `TransferModels` (`TransferMode`, `ConflictPolicy`), `FileOperation`, `ButtonSlot`, `SortColumn`, `UserCommand`
+- Models: `FileEntry`, `CopyProgress`, `TransferModels` (`TransferMode`, `ConflictPolicy`), `FileOperation`, `ButtonSlot`, `UserCommand`
 - Commands: `PaneCommand`, `KeyBinding`, `ParameterExpander`
 - File types: `FileTypeRule`, `FileTypeMatcher`
-- Automation & sync: `AppIntents`, `SettingsSyncService`, `PlatformBridge`
+- Automation, IPC & sync: `AppIntents`, `SettingsSyncService`, `DOpusIPC`, `MCPServerEngine`, `DOpusSandbox`
 
 ### Shared View Models and Stores
 
@@ -44,13 +43,17 @@ DOpus is structured as a three-target SwiftPM package (`Package.swift`, Swift 6 
 ## macOS Application (`Sources/DOpusMacOS`)
 
 - Entry point & metadata: `DOpus.swift`, `AppIcon.swift`, `AppVersion.swift`
-- Shell & views: `ContentView.swift`, `FileListPaneView.swift`, `TabBarView.swift`, `FavoritesSidebarView.swift`, `ButtonBarView.swift`, `ButtonSlotEditSheet.swift`, `CompactOperationStrip.swift`, `OperationsDrawer.swift`, `DriveStripView.swift`, `GitStatusView.swift`, `SearchUIView.swift`, `SettingsView.swift`, `HelpView.swift`
-- macOS view models & bindings: `ButtonBarStore.swift`, `SystemStatsViewModel.swift`, `Commands/KeyBindingsStore.swift`, `Commands/KeyBinding+macOS.swift`, `Commands/PaneCommand+macOS.swift`
+- Shell & views: `ContentView.swift`, `FileListPaneView.swift`, `TabBarView.swift`, `FavoritesSidebarView.swift`, `ButtonBarView.swift`, `ButtonSlotEditSheet.swift`, `CompactOperationStrip.swift`, `OperationsDrawer.swift`, `DriveStripView.swift`, `GitStatusView.swift`, `SearchUIView.swift`, `NetworkBrowserView.swift`, `BatchRenameSheet.swift`, `CompareSyncSheet.swift`, `FileInspectorSheet.swift`, `FileViewerSheet.swift`, `QuickLookController.swift`, `SettingsView.swift`, `HelpView.swift`
+- macOS view models & bindings: `ButtonBarStore.swift`, `TableColumnsStore.swift`, `FileIconService.swift`, `MenuBarStatusController.swift`, `NetworkBrowserViewModel.swift`, `SystemStatsViewModel.swift`, `Commands/AppleScriptCommands.swift`, `Commands/KeyBindingsStore.swift`, `Commands/KeyBinding+macOS.swift`, `Commands/PaneCommand+macOS.swift`
+
+## Companion CLI (`Sources/DOpusCLI`)
+
+- `Sources/DOpusCLI/main.swift` — bundled helper (`Contents/Helpers/dopus`) offering `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`
 
 ## iPadOS / iOS Application (`Sources/DOpusPad`)
 
 - Entry point: `DOpusPad.swift`
-- Platform bridges: `Platform/BookmarkStore.swift`, `Platform/PadPlatformBridges.swift`
+- Platform bridges: `Platform/BookmarkStore.swift`
 - Adaptive UI: `Views/PadRootView.swift`, `Views/PadPaneView.swift`
 
 ## Data Flow

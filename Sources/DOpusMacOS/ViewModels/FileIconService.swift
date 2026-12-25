@@ -85,9 +85,14 @@ struct FileRowIconView: View {
     let useThumbnail: Bool
 
     @State private var image: NSImage?
+    @State private var loadedKey: String = ""
+
+    private var taskKey: String {
+        "\(url.path)|\(modificationDate?.timeIntervalSince1970 ?? 0)|\(useThumbnail)"
+    }
 
     var body: some View {
-        let display = image
+        let display = (loadedKey == taskKey ? image : nil)
             ?? (useThumbnail ? FileIconService.shared.cachedThumbnail(for: url, modificationDate: modificationDate) : nil)
             ?? FileIconService.shared.nativeIcon(for: url)
         Image(nsImage: display)
@@ -95,9 +100,20 @@ struct FileRowIconView: View {
             .interpolation(.high)
             .scaledToFit()
             .frame(width: 16, height: 16)
-            .task(id: "\(url.path)|\(useThumbnail)") {
-                guard useThumbnail else { return }
-                image = await FileIconService.shared.loadThumbnail(for: url, modificationDate: modificationDate)
+            .task(id: taskKey) {
+                guard useThumbnail else {
+                    image = nil
+                    loadedKey = taskKey
+                    return
+                }
+                let expectedKey = taskKey
+                if loadedKey != expectedKey {
+                    image = nil
+                }
+                let loaded = await FileIconService.shared.loadThumbnail(for: url, modificationDate: modificationDate)
+                guard !Task.isCancelled else { return }
+                loadedKey = expectedKey
+                image = loaded
             }
     }
 }

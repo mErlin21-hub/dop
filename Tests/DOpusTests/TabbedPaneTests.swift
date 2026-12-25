@@ -119,6 +119,8 @@ final class TabbedPaneTests: XCTestCase {
 
         pane.selectedIDs = [FileEntry.parentNavigationID, alpha.id]
         XCTAssertEqual(pane.selectedEntry?.id, alpha.id)
+        XCTAssertEqual(pane.selectedEntryForOpen?.id, alpha.id)
+        pane.selectedIDs = [FileEntry.parentNavigationID]
         XCTAssertEqual(pane.selectedEntryForOpen?.id, FileEntry.parentNavigationID)
         pane.cleanup()
     }

@@ -7,6 +7,27 @@ that launch local tools, including Git, shell commands, archives, and AppleScrip
 Mac App Store distribution remains a possible separate build, but requires an
 App Sandbox design for those features before submission.
 
+## App Sandbox Compatibility Matrix (Empirically Verified via `make sandbox-audit`)
+
+Tested on macOS 27.3.1 using a separate bundle (`com.rvandlik.dopus.sandbox-audit`) signed with standard App Sandbox entitlements (`scripts/sandbox-audit.entitlements`: `app-sandbox`, `files.user-selected.read-write`, `files.bookmarks.app-scope`, `network.client` — zero temporary exceptions):
+
+| Capability | Result | MAS Requirement / Note |
+|---|---|---|
+| Signed launch with `com.apple.security.app-sandbox` | Allowed | Launches cleanly (CPU 1.0%, RSS 141 MB) |
+| IPC socket inside container (`Data/tmp/s.sock`) | Allowed | External unsandboxed CLI can connect; keep path < 104 bytes (`sun_path`) |
+| Live copy inside container (`OperationsQueue`) | Allowed | Works normally |
+| Binding IPC socket outside container (`/tmp/...`) | Blocked by Sandbox | Move IPC socket to container `Data/tmp/` or an App Group container |
+| Unselected file/folder access (`/tmp/...`) | Blocked by Sandbox | Requires `NSOpenPanel` + persistent security-scoped bookmarks (like `DOpusPad`) |
+| Direct iCloud Drive `dopus-settings.json` read | Blocked by Sandbox | Switch MAS build to `NSUbiquitousKeyValueStore` or an official ubiquity container |
+| Standalone `Contents/Helpers/dopus` CLI with `app-sandbox` | Blocked (`SIGTRAP` / exit 133) | `libsystem_secinit` traps standalone tools without `com.apple.security.inherit`; ship CLI separately (e.g. Homebrew) or use `inherit` only when launched by the host app |
+
+### Mac App Store Engineering Roadmap (if targeting MAS later)
+1. Persist folder grants on macOS via security-scoped bookmarks (reuse `DOpusPad`'s `BookmarkStore` pattern).
+2. Switch `SettingsSyncService` on MAS builds to `NSUbiquitousKeyValueStore` / an iCloud ubiquity container.
+3. Place `dopus.sock` inside an App Group container (or container `Data/tmp/`).
+4. Keep pure-Swift archive handling (`ZIPFoundation`), and gate arbitrary shell execution / `/usr/bin/git` / `/usr/bin/tar` / `7z` behind a compile-time `DOPUS_MAS_BUILD` flag.
+5. Distribute `dopus-cli` outside the MAS bundle (e.g. Homebrew / GitHub Releases) talking to the App Group socket.
+
 ## Code Signing & Notarization
 
 ### Prerequisites
@@ -37,12 +58,13 @@ The app uses hardened runtime with these settings:
 #### 1. Build, Sign & Package DMG
 ```bash
 make clean-distribution
-make dmg
+make bundle
 make sign SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+make dmg
 ```
 
-This compiles a Release binary, builds `DOpus.app`, compiles the string catalog,
-enables hardened runtime, signs with a secure timestamp, and verifies the signature.
+This compiles a Release binary, builds `DOpus.app` (including `Contents/Helpers/dopus`), compiles the string catalog,
+enables hardened runtime, signs the helper CLI and app bundle with a secure timestamp, verifies the signature, and packages `DOpus-0.9.5.dmg` *after* signing so the DMG contains the signed bundle.
 The bundle is staged at `~/Library/Caches/DOpus/Distribution/DOpus.app` to keep
 iCloud Drive metadata from invalidating its code signature.
 
@@ -116,10 +138,10 @@ cask "dopus" do
   version "0.9.5"
   sha256 "abc123..."
   
-  url "https://github.com/rvandlik21/dop/releases/download/v#{version}/DOpus.dmg"
+  url "https://github.com/mErlin21-hub/dop/releases/download/v#{version}/DOpus-#{version}.dmg"
   name "DOpus"
   desc "Powerful dual-pane file manager for macOS"
-  homepage "https://github.com/rvandlik21/dop"
+  homepage "https://github.com/mErlin21-hub/dop"
   
   app "DOpus.app"
   
@@ -156,7 +178,7 @@ xattr -d com.apple.quarantine /Applications/DOpus.app
 ### Notarization Rejected
 Check the notarization log:
 ```bash
-xcrun notarytool info <request-uuid> --keychain-profile "Developer-ID"
+xcrun notarytool info <request-uuid> --keychain-profile "DOpus-notary"
 ```
 
 ### Code Signing Issues

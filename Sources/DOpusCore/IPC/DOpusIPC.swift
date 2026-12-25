@@ -82,9 +82,8 @@ package actor DOpusIPCServer {
     }
 
     private var listenFD: Int32 = -1
+    private var acceptSource: (any DispatchSourceRead)?
     private var activeSocketPath: String?
-    private var isRunning = false
-    private var handler: (@Sendable (IPCRequest) async -> IPCResponse)?
 
     package init() {}
 
@@ -110,6 +109,11 @@ package actor DOpusIPCServer {
             throw DOpusIPCError.socketFailed(String(cString: strerror(errno)))
         }
 
+        let currentFlags = Darwin.fcntl(fd, F_GETFL, 0)
+        if currentFlags >= 0 {
+            _ = Darwin.fcntl(fd, F_SETFL, currentFlags | O_NONBLOCK)
+        }
+
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let utf8 = Array(socketPath.utf8)
@@ -125,11 +129,13 @@ package actor DOpusIPCServer {
             raw[utf8.count] = 0
         }
 
+        let oldUmask = Darwin.umask(0o177)
         let bindResult = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
                 Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
+        Darwin.umask(oldUmask)
         guard bindResult == 0 else {
             let err = String(cString: strerror(errno))
             Darwin.close(fd)
@@ -146,24 +152,31 @@ package actor DOpusIPCServer {
             throw DOpusIPCError.socketFailed("listen failed: \(err)")
         }
 
-        self.listenFD = fd
-        self.activeSocketPath = socketPath
-        self.handler = handler
-        self.isRunning = true
-
-        let capturedFD = fd
-        let capturedHandler = handler
-        DispatchQueue.global(qos: .utility).async {
-            Self.acceptLoop(listenFD: capturedFD, handler: capturedHandler)
+        let source = DispatchSource.makeReadSource(
+            fileDescriptor: fd,
+            queue: DispatchQueue.global(qos: .utility)
+        )
+        source.setEventHandler {
+            Self.acceptPendingClients(listenFD: fd, handler: handler)
         }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        source.resume()
+
+        self.listenFD = fd
+        self.acceptSource = source
+        self.activeSocketPath = socketPath
         #endif
     }
 
     package func stop() {
         #if os(macOS)
-        isRunning = false
-        if listenFD >= 0 {
-            Darwin.shutdown(listenFD, SHUT_RDWR)
+        if let source = acceptSource {
+            source.cancel()
+            acceptSource = nil
+            listenFD = -1
+        } else if listenFD >= 0 {
             Darwin.close(listenFD)
             listenFD = -1
         }
@@ -171,12 +184,11 @@ package actor DOpusIPCServer {
             Darwin.unlink(path)
             activeSocketPath = nil
         }
-        handler = nil
         #endif
     }
 
     #if os(macOS)
-    private static func acceptLoop(
+    private static func acceptPendingClients(
         listenFD: Int32,
         handler: @Sendable @escaping (IPCRequest) async -> IPCResponse
     ) {
@@ -193,8 +205,27 @@ package actor DOpusIPCServer {
                 break
             }
 
+            // Reject connections from any other UID.
+            var peerUID: uid_t = 0
+            var peerGID: gid_t = 0
+            if Darwin.getpeereid(clientFD, &peerUID, &peerGID) == 0 && peerUID != Darwin.geteuid() {
+                Darwin.close(clientFD)
+                continue
+            }
+
+            // On macOS/BSD accepted sockets inherit O_NONBLOCK from the listen socket;
+            // clear it so SO_RCVTIMEO/SO_SNDTIMEO govern reads and writes reliably.
+            let clientFlags = Darwin.fcntl(clientFD, F_GETFL, 0)
+            if clientFlags >= 0 && (clientFlags & O_NONBLOCK) != 0 {
+                _ = Darwin.fcntl(clientFD, F_SETFL, clientFlags & ~O_NONBLOCK)
+            }
+
             var noSigPipe: Int32 = 1
             Darwin.setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
+            var tv = timeval(tv_sec: 5, tv_usec: 0)
+            Darwin.setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            Darwin.setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let lineData = readLine(from: clientFD) else {

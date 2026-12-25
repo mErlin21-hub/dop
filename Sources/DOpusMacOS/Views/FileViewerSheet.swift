@@ -18,8 +18,10 @@ struct FileViewerSheet: View {
 
     @State private var mode: ViewMode = .text
     @State private var isLoading = true
-    @State private var textContent: String = ""
+    @State private var textLines: [String] = []
+    @State private var textContent: String? = nil
     @State private var textTruncated = false
+    @State private var rawHexData: Data = Data()
     @State private var hexLines: [String] = []
     @State private var hexTruncated = false
     @State private var previewImage: NSImage?
@@ -41,6 +43,17 @@ struct FileViewerSheet: View {
         .frame(minWidth: 720, minHeight: 520)
         .task(id: entry.url) {
             await loadPreview()
+        }
+        .onChange(of: mode) { _, newMode in
+            if newMode == .hex && hexLines.isEmpty && !rawHexData.isEmpty {
+                let data = rawHexData
+                Task.detached(priority: .userInitiated) {
+                    let formatted = Self.formatHexDump(data)
+                    await MainActor.run {
+                        hexLines = formatted
+                    }
+                }
+            }
         }
     }
 
@@ -112,11 +125,23 @@ struct FileViewerSheet: View {
                 .background(Color.orange.opacity(0.08))
             }
             ScrollView([.vertical, .horizontal]) {
-                Text(textContent)
-                    .font(.system(size: 12, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                if textContent != nil {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(textLines.indices, id: \.self) { idx in
+                            Text(textLines[idx])
+                                .font(.system(size: 12, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                     .padding(12)
+                } else {
+                    Text("Binary file — switch to Hex view.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(24)
+                }
             }
         }
     }
@@ -175,7 +200,7 @@ struct FileViewerSheet: View {
                 .lineLimit(1)
                 .truncationMode(.head)
             Spacer()
-            if mode == .text && !textContent.isEmpty {
+            if mode == .text, let textContent, !textContent.isEmpty {
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(textContent, forType: .string)
@@ -208,57 +233,62 @@ struct FileViewerSheet: View {
     private func loadPreview() async {
         isLoading = true
         errorMessage = nil
+        textContent = nil
+        textLines = []
+        rawHexData = Data()
+        hexLines = []
+        previewImage = nil
+
         let targetURL = entry.url
         let isImageUTI = entry.contentType.conforms(to: .image)
 
         let result = await Task.detached(priority: .userInitiated) { () -> LoadedPreview in
             do {
+                var img: NSImage? = nil
+                if isImageUTI {
+                    img = NSImage(contentsOf: targetURL)
+                }
                 let handle = try FileHandle(forReadingFrom: targetURL)
                 defer { try? handle.close() }
                 let textData = try handle.read(upToCount: Self.maxTextBytes + 1) ?? Data()
                 let isTextTruncated = textData.count > Self.maxTextBytes
                 let clippedTextData = isTextTruncated ? textData.prefix(Self.maxTextBytes) : textData[...]
-                let utf8Text = String(data: Data(clippedTextData), encoding: .utf8)
+                let utf8Text = isImageUTI ? nil : String(data: Data(clippedTextData), encoding: .utf8)
+                let lines = utf8Text?.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) ?? []
 
-                let hexData = textData.prefix(Self.maxHexBytes)
+                let hexData = Data(textData.prefix(Self.maxHexBytes))
                 let isHexTruncated = textData.count > Self.maxHexBytes
-                let formattedHex = Self.formatHexDump(Data(hexData))
 
                 return LoadedPreview(
                     text: utf8Text,
+                    textLines: lines,
                     textTruncated: isTextTruncated,
-                    hexLines: formattedHex,
+                    hexData: hexData,
                     hexTruncated: isHexTruncated,
+                    image: img,
                     error: nil
                 )
             } catch {
                 return LoadedPreview(
                     text: nil,
+                    textLines: [],
                     textTruncated: false,
-                    hexLines: [],
+                    hexData: Data(),
                     hexTruncated: false,
+                    image: nil,
                     error: error.localizedDescription
                 )
             }
         }.value
 
-        if isImageUTI, let img = NSImage(contentsOf: targetURL) {
-            previewImage = img
-        } else {
-            previewImage = NSImage(contentsOf: targetURL)
-        }
-
         if let err = result.error {
             errorMessage = err
         } else {
-            if let text = result.text {
-                textContent = text
-                textTruncated = result.textTruncated
-            } else {
-                textContent = "(Binary file — switch to Hex view)"
-                textTruncated = false
-            }
-            hexLines = result.hexLines
+            previewImage = result.image
+            textContent = result.text
+            textLines = result.textLines
+            textTruncated = result.textTruncated
+            rawHexData = result.hexData
             hexTruncated = result.hexTruncated
 
             if isImageUTI && previewImage != nil {
@@ -266,17 +296,20 @@ struct FileViewerSheet: View {
             } else if result.text != nil {
                 mode = .text
             } else {
+                hexLines = Self.formatHexDump(result.hexData)
                 mode = .hex
             }
         }
         isLoading = false
     }
 
-    private struct LoadedPreview: Sendable {
+    private struct LoadedPreview: @unchecked Sendable {
         let text: String?
+        let textLines: [String]
         let textTruncated: Bool
-        let hexLines: [String]
+        let hexData: Data
         let hexTruncated: Bool
+        let image: NSImage?
         let error: String?
     }
 

@@ -132,4 +132,37 @@ final class ParentNavigationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: nested.url.path))
         XCTAssertEqual(pane.entries.map(\.name), ["beta.txt"])
     }
+
+    func testDisplayedEntriesCacheUpdatesImmediately() async {
+        let pane = makePane(at: childDir)
+        await pane.load()
+
+        XCTAssertEqual(pane.displayedItemCount, 3)
+        pane.quickFilter = "alpha"
+        XCTAssertEqual(pane.displayedItemCount, 1)
+        XCTAssertEqual(pane.displayedEntries.dropFirst().map(\.name), ["alpha.txt"])
+
+        pane.quickFilter = ""
+        pane.sortDescriptors = [KeyPathComparator(\.name, order: .reverse)]
+        XCTAssertEqual(pane.displayedItemCount, 3)
+        XCTAssertEqual(pane.displayedEntries.first?.isParentNavigation, true)
+    }
+
+    func testSelectedEntryForOpenDoesNotFallBackToParentWhenMultipleSelected() async {
+        let pane = makePane(at: childDir)
+        await pane.load()
+
+        // Selecting both `..` and a real entry should prefer the real entry, never `..`
+        guard let beta = pane.entries.first(where: { $0.name == "beta.txt" }) else {
+            XCTFail("Expected beta.txt")
+            return
+        }
+        pane.selectedIDs = [FileEntry.parentNavigationID, beta.id]
+        XCTAssertEqual(pane.selectedEntryForOpen?.id, beta.id)
+        XCTAssertNotEqual(pane.selectedEntryForOpen?.isParentNavigation, true)
+
+        // When only `..` is selected, opening navigates up
+        pane.selectedIDs = [FileEntry.parentNavigationID]
+        XCTAssertEqual(pane.selectedEntryForOpen?.isParentNavigation, true)
+    }
 }

@@ -246,13 +246,22 @@ struct ButtonSlotEditSheet: View {
     }
 
     private var tokenReference: some View {
-        let tokens: [(String, String)] = [
+        let row1: [(String, String)] = [
             ("{f}", "filename"), ("{F}", "all names"),
             ("{p}", "path"),     ("{P}", "all paths"),
+        ]
+        let row2: [(String, String)] = [
             ("{s}", "source"),   ("{d}", "dest"),
             ("{v:name}", "var"), ("{r:Prompt}", "ask"),
         ]
-        return HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: 5) {
+            tokenRow(row1)
+            tokenRow(row2)
+        }
+    }
+
+    private func tokenRow(_ tokens: [(String, String)]) -> some View {
+        HStack(spacing: 14) {
             ForEach(tokens, id: \.0) { token, desc in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(token)
@@ -263,7 +272,7 @@ struct ButtonSlotEditSheet: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
     }
 
@@ -296,7 +305,7 @@ struct ButtonSlotEditSheet: View {
         updated.paneCommandRaw  = kind == .pane  ? selectedPaneCmd.rawValue : ""
         updated.shellTemplate   = kind == .shell ? shellTemplate : ""
         updated.colorHex        = useCustomColor ? slotColor.hexString() : nil
-        updated.openInTerminal   = openInTerminal
+        updated.openInTerminal   = kind == .shell ? openInTerminal : false
         updated.navigatePath     = kind == .navigate ? navigatePath.trimmingCharacters(in: .whitespaces) : ""
         onSave(updated)
     }

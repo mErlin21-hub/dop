@@ -209,11 +209,18 @@ package actor MCPServerEngine {
 
     // MARK: - Tool execution
 
+    private func sendIPC(_ request: IPCRequest) async throws -> IPCResponse {
+        let sock = self.socketPath
+        return try await Task.detached(priority: .userInitiated) {
+            try DOpusIPCClient.send(request, socketPath: sock)
+        }.value
+    }
+
     private func callTool(name: String, arguments: [String: Any]) async -> (String, Bool) {
         do {
             switch name {
             case "dopus_get_context":
-                let resp = try DOpusIPCClient.send(IPCRequest(action: "getContext"), socketPath: socketPath)
+                let resp = try await sendIPC(IPCRequest(action: "getContext"))
                 return (Self.jsonString(resp), !resp.ok)
 
             case "dopus_navigate":
@@ -227,7 +234,7 @@ package actor MCPServerEngine {
                 if let select = arguments["select"] as? String {
                     params["select"] = select
                 }
-                let resp = try DOpusIPCClient.send(IPCRequest(action: "navigate", params: params), socketPath: socketPath)
+                let resp = try await sendIPC(IPCRequest(action: "navigate", params: params))
                 return (Self.jsonString(resp), !resp.ok)
 
             case "dopus_compare":
@@ -240,9 +247,8 @@ package actor MCPServerEngine {
                 let includeHidden = (arguments["include_hidden"] as? Bool) ?? false
                 let checksum = (arguments["checksum"] as? Bool) ?? false
                 if (arguments["show_in_ui"] as? Bool) == true {
-                    _ = try? DOpusIPCClient.send(
-                        IPCRequest(action: "openCompare", params: ["left": left.path, "right": right.path]),
-                        socketPath: socketPath
+                    _ = try? await sendIPC(
+                        IPCRequest(action: "openCompare", params: ["left": left.path, "right": right.path])
                     )
                 }
                 let entries = try await DirectoryCompareEngine.compare(
@@ -268,6 +274,9 @@ package actor MCPServerEngine {
                 }
                 let scope = URL(fileURLWithPath: Self.expand((arguments["scope"] as? String) ?? "~"))
                 let mode = (arguments["mode"] as? String) ?? "spotlight"
+                guard mode == "spotlight" || mode == "content" else {
+                    return ("Invalid search mode '\(mode)'. Expected 'spotlight' or 'content'.", true)
+                }
                 let limit = min(500, max(1, (arguments["limit"] as? Int) ?? 100))
 
                 var results: [[String: Any]] = []
@@ -299,9 +308,8 @@ package actor MCPServerEngine {
                 }
                 let url = URL(fileURLWithPath: Self.expand(rawPath))
                 if (arguments["show_in_ui"] as? Bool) == true {
-                    _ = try? DOpusIPCClient.send(
-                        IPCRequest(action: "openInspector", params: ["path": url.path]),
-                        socketPath: socketPath
+                    _ = try? await sendIPC(
+                        IPCRequest(action: "openInspector", params: ["path": url.path])
                     )
                 }
                 let info = try await FileInspectorService.inspect(url, calculateFolderSize: true)
@@ -356,6 +364,10 @@ package actor MCPServerEngine {
                     guard let sourcesRaw = arguments["sources"] as? [String], !sourcesRaw.isEmpty else {
                         return ("Missing required 'sources' for create.", true)
                     }
+                    let detected = ArchiveActor.detectFormat(for: archiveURL)
+                    guard detected == nil || detected == .zip else {
+                        return ("Archive creation currently supports .zip only (got '\(detected!.rawValue)').", true)
+                    }
                     let sources = sourcesRaw.map { URL(fileURLWithPath: Self.expand($0)) }
                     try await archiveActor.create(at: archiveURL, format: .zip, from: sources)
                     return (Self.jsonStringAny(["ok": true, "archive": archiveURL.path]), false)
@@ -386,9 +398,8 @@ package actor MCPServerEngine {
                     caseTransform: caseTransform
                 )
                 if (arguments["open_in_ui"] as? Bool) == true {
-                    _ = try? DOpusIPCClient.send(
-                        IPCRequest(action: "openBatchRename", paths: urls.map(\.path)),
-                        socketPath: socketPath
+                    _ = try? await sendIPC(
+                        IPCRequest(action: "openBatchRename", paths: urls.map(\.path))
                     )
                 }
                 let items = BatchRenameEngine.preview(urls: urls, rule: rule)
@@ -405,25 +416,30 @@ package actor MCPServerEngine {
             case "dopus_transfer":
                 guard let modeRaw = arguments["mode"] as? String,
                       let sourcesRaw = arguments["sources"] as? [String],
+                      !sourcesRaw.isEmpty,
                       let destRaw = arguments["destination"] as? String else {
-                    return ("Missing required 'mode', 'sources', or 'destination'.", true)
+                    return ("Missing required 'mode', non-empty 'sources', or 'destination'.", true)
+                }
+                guard modeRaw == "copy" || modeRaw == "move" else {
+                    return ("Invalid transfer mode '\(modeRaw)'. Expected 'copy' or 'move'.", true)
                 }
                 let sources = sourcesRaw.map { Self.expand($0) }
                 let dest = Self.expand(destRaw)
                 let policyRaw = (arguments["policy"] as? String) ?? "rename"
 
-                if let resp = try? DOpusIPCClient.send(
-                    IPCRequest(
-                        action: "queueTransfer",
-                        params: ["mode": modeRaw, "destination": dest, "policy": policyRaw],
-                        paths: sources
-                    ),
-                    socketPath: socketPath
-                ), resp.ok {
-                    return (Self.jsonString(resp), false)
+                do {
+                    let resp = try await sendIPC(
+                        IPCRequest(
+                            action: "queueTransfer",
+                            params: ["mode": modeRaw, "destination": dest, "policy": policyRaw],
+                            paths: sources
+                        )
+                    )
+                    return (Self.jsonString(resp), !resp.ok)
+                } catch DOpusIPCError.connectionFailed {
+                    // Fallback only when the GUI app is not running.
                 }
 
-                // Fallback when GUI isn't running: execute via FileSystemActor safely.
                 let mode: TransferMode = modeRaw == "move" ? .move : .copy
                 let policy: ConflictPolicy = ConflictPolicy(rawValue: policyRaw) ?? .rename
                 let srcURLs = sources.map { URL(fileURLWithPath: $0) }
@@ -438,9 +454,8 @@ package actor MCPServerEngine {
                 guard let rawPaths = arguments["paths"] as? [String], !rawPaths.isEmpty else {
                     return ("Missing required 'paths' array.", true)
                 }
-                let resp = try DOpusIPCClient.send(
-                    IPCRequest(action: "quickLook", paths: rawPaths.map { Self.expand($0) }),
-                    socketPath: socketPath
+                let resp = try await sendIPC(
+                    IPCRequest(action: "quickLook", paths: rawPaths.map { Self.expand($0) })
                 )
                 return (Self.jsonString(resp), !resp.ok)
 

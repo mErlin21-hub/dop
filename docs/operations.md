@@ -29,6 +29,22 @@ Optional debug run (bridge + event log enabled):
 - `./scripts/run-app.sh --debug`
 - `./scripts/smoke-debug-bridge.sh`
 
+## Isolated Sandbox & Live App E2E Testing
+
+Test the actual compiled `/Applications/DOpus.app` safely using only invented
+files and folders under `/tmp`:
+
+- **Automated live E2E suite:** `make e2e` (runs `./scripts/e2e-sandbox-test.sh`)
+  - Launches DOpus with `DOPUS_SANDBOX_MODE=1`, `DOPUS_SANDBOX_LEFT`, `DOPUS_SANDBOX_RIGHT`, and a disposable `DOPUS_IPC_SOCKET`.
+  - Disables iCloud settings sync, saved pane paths, window frame autosave, and table column writes so your real preferences and files are never modified.
+  - Verifies bundle signature, `dopus.sock` (`0600`), idle CPU/RSS (default & menu bar icon ON), `dopus context`/`open`, all 9 MCP tools (`initialize`, `tools/list`, copy with conflict rename, move, SHA-256 compare, inspect hashes/xattrs/folder size, content search, archive create/list/extract, dry-run batch rename preview, Quick Look), live UI sheet triggers, and strict pre/post isolation snapshots.
+- **Interactive playground:** `make sandbox` (runs `./scripts/sandbox-launch.sh`, supports `--keep` and `--app <path>`).
+- **Automated GUI clicks & keystrokes (`XCUITest`):** `make ui-test` (runs `./scripts/ui-test.sh` using `UITests/DOpusUITests.xcodeproj`)
+  - Launches `/Applications/DOpus.app` in `DOPUS_SANDBOX_MODE=1` with invented `/tmp` fixtures and drives real clicks, text entry, menus, and keyboard shortcuts (`Tab`, `⌘T`/`⌘W`, `⌘⇧.`, `⌘⇧/` Help search, `⌘,` Settings, `⌘D` Compare, `⌘I` Inspector, and button bar `Copy`).
+- **macOS App Sandbox audit:** `make sandbox-audit` (runs `./scripts/sandbox-audit.sh` with `scripts/sandbox-audit.entitlements`)
+  - Builds a temporary `DOpus-Sandboxed.app` (`com.rvandlik.dopus.sandbox-audit`) with `com.apple.security.app-sandbox` and empirically reports which capabilities are allowed vs blocked (see `docs/APP_STORE_SUBMISSION.md`).
+- **Fixture generator:** `./scripts/sandbox-setup.sh <dir>` creates invented files (UTF-8, PNG, binary, symlink, dotfile, Finder tags + xattr, mini Git repo, `.zip`/`.tar.gz`, conflict pairs, batch-rename set, and SHA-256 compare dirs).
+
 Debug mode toggle:
 
 - In debug builds, `DOPUS_DEBUG=1` enables the debug bridge and JSONL event logging.

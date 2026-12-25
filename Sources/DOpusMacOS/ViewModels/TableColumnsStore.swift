@@ -55,35 +55,46 @@ final class TableColumnsStore: ObservableObject {
     }
 
     private let userDefaults: UserDefaults
-    private let udKey = "settings.tableColumnCustomization"
-    private var saveDebounceTask: Task<Void, Never>?
-    private var lastSavedData: Data?
+    private let legacyUdKey = "settings.tableColumnCustomization"
+    private let leftUdKey = "settings.tableColumnCustomization.left"
+    private let rightUdKey = "settings.tableColumnCustomization.right"
+    private var leftSaveTask: Task<Void, Never>?
+    private var rightSaveTask: Task<Void, Never>?
+    private var lastSavedLeftData: Data?
+    private var lastSavedRightData: Data?
     nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     @Published var leftCustomization: TableColumnCustomization<FileEntry> {
         didSet {
             guard !isBulkUpdating else { return }
-            scheduleSave(from: leftCustomization)
+            scheduleSave(isLeft: true)
         }
     }
     @Published var rightCustomization: TableColumnCustomization<FileEntry> {
         didSet {
             guard !isBulkUpdating else { return }
-            scheduleSave(from: rightCustomization)
+            scheduleSave(isLeft: false)
         }
     }
     private var isBulkUpdating = false
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
-        let savedData = userDefaults.data(forKey: udKey)
-        self.lastSavedData = savedData
-        if let data = savedData,
+        let legacyData = userDefaults.data(forKey: legacyUdKey)
+        let leftData = userDefaults.data(forKey: leftUdKey) ?? legacyData
+        let rightData = userDefaults.data(forKey: rightUdKey) ?? legacyData
+        self.lastSavedLeftData = leftData
+        self.lastSavedRightData = rightData
+        if let data = leftData,
            let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
             self.leftCustomization = decoded
-            self.rightCustomization = decoded
         } else {
             self.leftCustomization = TableColumnCustomization<FileEntry>()
+        }
+        if let data = rightData,
+           let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
+            self.rightCustomization = decoded
+        } else {
             self.rightCustomization = TableColumnCustomization<FileEntry>()
         }
         cloudObserver = NotificationCenter.default.addObserver(
@@ -120,7 +131,8 @@ final class TableColumnsStore: ObservableObject {
         leftCustomization[visibility: column.rawValue] = visibility
         rightCustomization[visibility: column.rawValue] = visibility
         isBulkUpdating = false
-        scheduleSave(from: leftCustomization)
+        scheduleSave(isLeft: true)
+        scheduleSave(isLeft: false)
     }
 
     func resetToDefaults() {
@@ -128,41 +140,62 @@ final class TableColumnsStore: ObservableObject {
         leftCustomization = TableColumnCustomization<FileEntry>()
         rightCustomization = TableColumnCustomization<FileEntry>()
         isBulkUpdating = false
-        scheduleSave(from: leftCustomization)
+        scheduleSave(isLeft: true)
+        scheduleSave(isLeft: false)
     }
 
     private func reload() {
         isBulkUpdating = true
         defer { isBulkUpdating = false }
-        let savedData = userDefaults.data(forKey: udKey)
-        lastSavedData = savedData
-        if let data = savedData,
+        let legacyData = userDefaults.data(forKey: legacyUdKey)
+        let leftData = userDefaults.data(forKey: leftUdKey) ?? legacyData
+        let rightData = userDefaults.data(forKey: rightUdKey) ?? legacyData
+        lastSavedLeftData = leftData
+        lastSavedRightData = rightData
+        if let data = leftData,
            let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
             leftCustomization = decoded
-            rightCustomization = decoded
         } else {
             leftCustomization = TableColumnCustomization<FileEntry>()
+        }
+        if let data = rightData,
+           let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
+            rightCustomization = decoded
+        } else {
             rightCustomization = TableColumnCustomization<FileEntry>()
         }
     }
 
-    private func scheduleSave(from snapshot: TableColumnCustomization<FileEntry>) {
-        saveDebounceTask?.cancel()
-        saveDebounceTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-            } catch {
-                return
+    private func scheduleSave(isLeft: Bool) {
+        if isLeft {
+            leftSaveTask?.cancel()
+            leftSaveTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.save(self.leftCustomization, key: self.leftUdKey, isLeft: true)
             }
-            guard !Task.isCancelled else { return }
-            self?.save(snapshot)
+        } else {
+            rightSaveTask?.cancel()
+            rightSaveTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.save(self.rightCustomization, key: self.rightUdKey, isLeft: false)
+            }
         }
     }
 
-    private func save(_ snapshot: TableColumnCustomization<FileEntry>) {
+    private func save(_ snapshot: TableColumnCustomization<FileEntry>, key: String, isLeft: Bool) {
+        guard !DOpusSandbox.isEnabled else { return }
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        guard data != lastSavedData else { return }
-        lastSavedData = data
-        userDefaults.set(data, forKey: udKey)
+        if isLeft {
+            guard data != lastSavedLeftData else { return }
+            lastSavedLeftData = data
+            userDefaults.set(data, forKey: key)
+            userDefaults.set(data, forKey: legacyUdKey)
+        } else {
+            guard data != lastSavedRightData else { return }
+            lastSavedRightData = data
+            userDefaults.set(data, forKey: key)
+        }
     }
 }

@@ -93,10 +93,12 @@ final class FileTypeMatcherTests: XCTestCase {
 
     func testIsArchiveDetectsCommonFormats() {
         let matcher = FileTypeMatcher()
-        for name in ["a.zip", "b.tar", "c.tar.gz", "d.bz2", "e.xz", "f.7z"] {
+        for name in ["a.zip", "b.tar", "c.tar.gz", "c2.tgz", "d.tar.bz2", "e.tar.xz", "f.7z"] {
             XCTAssertTrue(matcher.isArchive(makeEntry(name: name)), "Expected archive for \(name)")
         }
-        XCTAssertFalse(matcher.isArchive(makeEntry(name: "notes.txt")))
+        for name in ["notes.txt", "raw.bz2", "raw.xz"] {
+            XCTAssertFalse(matcher.isArchive(makeEntry(name: name)), "Did not expect archive for \(name)")
+        }
     }
 
     @MainActor

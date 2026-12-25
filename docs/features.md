@@ -5,11 +5,11 @@
 - **Companion CLI (`dopus-cli`)**: Bundled at `DOpus.app/Contents/Helpers/dopus` (link via `make install-cli`) with `open`, `context`, `inspect`, `compare`, `search`, `archive`, `rename-preview`, `quicklook`, and `mcp`.
 - **Built-in MCP Server (`dopus mcp`)**: Stdio JSON-RPC 2.0 server (`MCPServerEngine`) exposing 9 tools (`dopus_get_context`, `dopus_navigate`, `dopus_compare`, `dopus_search`, `dopus_inspect`, `dopus_archive`, `dopus_batch_rename_preview`, `dopus_transfer`, `dopus_quicklook`) backed by a user-private (`0600`) Unix domain socket (`~/Library/Caches/DOpus/dopus.sock`, `DOpusIPCServer` / `DOpusIPCClient`).
 - **Native File Icons & Quick Look Thumbnails**: Selectable **SF Symbols**, **Native macOS Icons**, or cached async **Quick Look Thumbnails** in **Settings → Appearance** (`FileIconService`, synced via iCloud).
-- **Bundled `DOpus.sdef` & Optional Menu Bar Extra**: Ships `Contents/Resources/DOpus.sdef` (`NSAppleScriptEnabled`) and an opt-in menu bar icon (**Settings → General → Show DOpus in menu bar**) for quick access to Favorites, Network, and the main window.
+- **Native AppleScript Handlers (`DOpus.sdef`) & Optional Menu Bar Extra**: Ships `Contents/Resources/DOpus.sdef` (`NSAppleScriptEnabled`) backed by in-process `NSScriptCommand` handlers (`AppleScriptCommands.swift`), plus an opt-in menu bar icon (**Settings → General → Show DOpus in menu bar**) for quick access to Favorites, Network, and the main window.
 
 ## Commander Power Features (0.9.0)
 
-- **Batch Multi-Rename (`⇧F2` / Context Menu)**: Pattern tokens (`[N]`, `[E]`, `[C]`, `[P]`), plain/regex Find & Replace, prefix/suffix, extension override, case transforms, counter controls, live preview with conflict detection, two-phase swap-safe apply, and Undo (`BatchRenameEngine` / `BatchRenameSheet`).
+- **Batch Multi-Rename (`⌘⇧R` / Context Menu)**: Pattern tokens (`[N]`, `[E]`, `[C]`, `[P]`), plain/regex Find & Replace, prefix/suffix, extension override, case transforms, counter controls, live preview with conflict detection, two-phase swap-safe apply, and Undo (`BatchRenameEngine` / `BatchRenameSheet`).
 - **Compare & Sync Panes (`⌘D` / Toolbar)**: Side-by-side comparison (`Left Only`, `Right Only`, `Newer`, `Different`, `Identical`) with optional `CryptoKit` SHA-256 verification, filters, Select Differences in Panes, and one-click Sync Left↔Right (`DirectoryCompareEngine` / `CompareSyncSheet`).
 - **Get Info Inspector (`⌘I`)**: Full metadata, recursive folder sizes, symlink targets, extended attributes (`xattr`), live 3×3 POSIX `chmod` editor, interactive Finder tags, and streaming `CryptoKit` SHA-256 / MD5 checksums with hash verification (`FileInspectorService` / `FileInspectorSheet`).
 - **Folder Size Calculation (`⇧Space` / Context Menu)**: On-demand async folder sizes rendered and sortable directly inside the `Size` column (`FileEntry.effectiveSize`).
@@ -75,10 +75,10 @@ VoiceOver labels and hints applied directly to the file list UI.
 
 ### Quick Look
 
-Unified preview path for the selected file(s).
+Unified in-process preview path for the selected file(s).
 
-- **Single Entry Point**: `PaneViewModel.quickLook(_:)` invokes `qlmanage` (deduplicated from three call sites)
-- **Space Bar Activation**: Press Space to preview the selection
+- **Single Entry Point**: `QuickLookController` wraps native `QLPreviewPanel` and updates live with selection changes
+- **Space Bar Activation**: Press Space (or F3) to preview the selection
 
 ### Shortcuts & Siri (App Intents)
 
@@ -154,14 +154,13 @@ Search indexed filesystem at macOS Spotlight speed.
 - **Metadata Extraction**: Access file size, modification date, content type from index
 - **Whole-Volume Search**: Search any mounted volume or scoped directory
 
-### ScriptingBridgeActor
+### AppleScript / JXA (`DOpus.sdef`)
 
-Expose DOpus to external automation tools.
+Expose DOpus to external macOS automation tools via native `NSScriptCommand` handlers (`Sources/DOpusMacOS/Commands/AppleScriptCommands.swift`).
 
-- **AppleScript Support**: Execute AppleScript via `osascript`; dictionary-driven interface
-- **JXA (JavaScript for Automation)**: Run JavaScript automation scripts
-- **Shell Command Execution**: Execute shell commands with captured output and error handling
-- **Async Friendly**: All scripting operations run async without blocking UI
+- **Standard Suite**: `name`, `frontmost`, `version`
+- **DOpus Suite**: `copy files`, `move files`, `delete files`, `make directory`, `navigate`, and `search files`
+- **Async Search**: `search files` suspends script execution cleanly while `SearchActor.searchSpotlight` completes
 
 ### AppIntents Integration
 
@@ -178,7 +177,7 @@ DOpus commands exposed to macOS Shortcuts, Siri, and Automations.
 Two configuration sections wired in the macOS Settings window (`SettingsView.swift`).
 
 - **File Types Panel**: Displays supported archive formats, adds custom rules (extension or filename glob) with actions (Open With App + app picker, Run Shell Command, Quick Look, Treat as Archive), and manages existing rules (enable/disable, priority reorder, delete) backed by `CoreFileTypeRulesStore`
-- **Scripting Panel**: Manages global `{v:name}` environment variables backed by `CoreShellVariablesStore`, lists the implemented Shortcuts App Intents, and documents shell/scripting actors (no `.sdef` dictionary bundled yet)
+- **Scripting Panel**: Manages global `{v:name}` environment variables backed by `CoreShellVariablesStore`, lists the implemented Shortcuts App Intents, and documents native `DOpus.sdef` AppleScript commands
 
 ## Phase 1–2 Features (Below)
 
@@ -242,11 +241,11 @@ A `Makefile` at the repo root assembles a minimal `.app` bundle from the
 release binary.
 
 ```
-make bundle   # swift build -c release → DOpus.app/Contents/MacOS/DOpus
+make bundle   # swift build --scratch-path ~/Library/Caches/DOpus/build -c release → ~/Library/Caches/DOpus/Distribution/DOpus.app
 make release  # swift build -c release (binary only)
 make debug    # swift build (debug)
 make run      # ./scripts/run-app.sh (existing dev launcher)
-make clean    # rm -rf .build DOpus.app
+make clean    # rm -rf .build ~/Library/Caches/DOpus/build ~/Library/Caches/DOpus/Distribution/DOpus.app ./DOpus.app
 ```
 
 `scripts/Info.plist` supplies the bundle metadata
@@ -264,13 +263,19 @@ make clean    # rm -rf .build DOpus.app
 
 ## In-App Help (⌘⇧/)
 
-- Help window opened via Help menu or ⌘⇧/.
-- Sidebar with five sections: Getting Started, Keyboard Shortcuts, Navigation,
-  File Operations, Transfers & Conflicts.
-- **Keyboard Shortcuts section is fully dynamic** — reads from KeyBindingsStore
-  live, so custom bindings appear immediately without restarting or reopening.
-- Navigation, File Operations, and Transfers sections also inline the user's
-  current binding for each relevant command.
+- Help window opened via Help menu or ⌘⇧/ (`defaultSize: 920×640`).
+- Searchable sidebar filtering 10 sections by title and feature/shortcut/token/CLI/MCP keywords:
+  1. Getting Started
+  2. Keyboard Shortcuts *(dynamic live view from `KeyBindingsStore` + full app/window table)*
+  3. Navigation & Columns
+  4. File Operations & Preview
+  5. Transfers & Queue
+  6. Batch Rename, Compare & Info
+  7. Archives, Search & Network
+  8. Button Bar & Shell Tokens *(complete `ParameterExpander` token reference)*
+  9. Automation, CLI & AI (MCP) *(copyable MCP JSON config, 9 tools, CLI subcommands, App Intents, `DOpus.sdef`)*
+  10. Settings, File Types & Sync *(iCloud sync & copyable `log stream` diagnostic command)*
+- Reusable monospaced code blocks with one-click Copy button and live DOpus version footer.
 
 ## Keyboard Shortcuts (Customisable)
 
@@ -362,7 +367,7 @@ Selection commands (no default binding — assign in Settings if desired):
 ## Settings (macOS Sequoia Style)
 
 - Native Settings window (⌘,) with persistent, modern sidebar navigation.
-- Sidebar always visible on the left, with minimal icons and text for each section (General, Appearance, Transfers, Advanced).
+- Sidebar always visible on the left with 6 sections: General, Appearance, Transfers, Shortcuts, File Types, and Scripting.
 - Detail area updates based on selected section, using grouped forms and modern SwiftUI styling.
 - Matches the look and feel of macOS 15 Sequoia System Settings.
 - All settings are persistent and live-wired to the UI.
@@ -370,8 +375,8 @@ Selection commands (no default binding — assign in Settings if desired):
 ## Bottom Button Bar (Total Commander Style)
 
 - 10 function-key slots (F1–F10) spanning the full width at the bottom of the window.
-- Default assignments: F2 Rename, F3 View, F5 Copy, F6 Move, F7 New Dir, F8 Delete.
-- F1, F4, F9, F10 displayed as blank/reserved slots, configurable for future commands.
+- Default assignments: F2 Rename, F3 View (Quick Look), F4 Edit/Inspect (File Viewer), F5 Copy, F6 Move, F7 New Dir, F8 Delete.
+- F1, F9, F10 displayed as blank/reserved slots, configurable for future commands.
 - Each slot shows the Fn number at top-left and a centered command label.
 - Hover highlight on active slots (accent color stroke).
 - Button taps share the same `handleCommand()` dispatch path as keyboard shortcuts.
@@ -411,7 +416,7 @@ Syncs user preferences and favorites across machines via iCloud Drive. No Apple 
 - On launch: imports from cloud file if it is newer than the last import (first launch on a new machine auto-populates all settings).
 - On any settings change: exports immediately.
 - File watcher (`DispatchSource`): picks up changes pushed from another machine while the app is running.
-- Synced: all 9 preference keys, favorites list, button bar layout, shell variables, and file type rules.
+- Synced: user preferences, favorites list, button bar layout, shell variables, file type rules, keyboard shortcuts, and per-pane table column customizations.
 - Not synced: pane paths and sort orders (machine-specific state).
 - `FavoritesStore` reloads automatically when cloud settings arrive.
 
@@ -447,7 +452,7 @@ bound to keyboard shortcuts: `F1`–`F10` (row 1), `⇧F1`–`⇧F10` (row 2),
 The edit sheet provides:
 - **Label** — text shown on the button face; "↑" fills it from the selected command name
 - **Type:** None | Built-in | Shell
-  - **Built-in** — pick any of the 13 internal `PaneCommand` actions (grouped by category)
+  - **Built-in** — pick any of the 14 internal `PaneCommand` actions (grouped by category)
   - **Shell** — enter a command template with token expansion:
     `{f}` filename · `{F}` all filenames · `{p}` path · `{P}` all paths · `{s}` source dir · `{d}` dest dir
 - **Clear Slot** — empties the slot without closing
@@ -524,12 +529,12 @@ Triggering the button navigates the active pane directly to the configured path.
 - Navigate back from archive returns to the parent directory.
 
 ### Archive Extraction
-- Right-click on archive entries to extract to destination pane.
-- Uses system `ditto` tool for efficient extraction.
-- Supports nested archive exploration (archives within archives).
+- Right-click on archive entries to extract to destination pane (or extract here).
+- Uses `ZIPFoundation` for `.zip` archives and system tools for `.tar*` and `.7z` with Zip Slip protection.
+- Supports browsing and selective extraction without overwriting existing items blindly.
 
 ### Supported Archive Formats (macOS)
-- `.zip` — supported cross-platform (via `ZIPFoundation` on iPadOS and system tools on macOS)
+- `.zip` — supported cross-platform via `ZIPFoundation`
 - `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.7z` — supported on macOS via `ArchiveActor` using `/usr/bin/tar` and `/usr/bin/7z` (see Phase 3 above)
 
 ## Shell Command Execution (Phase 2)

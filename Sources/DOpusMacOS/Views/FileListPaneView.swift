@@ -20,7 +20,6 @@ struct FileListPaneView: View {
     var onRequestTableFocus: (() -> Void)? = nil
     var tableViewBox: WeakViewBox? = nil
 
-    @State private var lastSelectedID: String?
     @FocusState private var pathFocused: Bool
     @State private var pathDraft: String = ""
     @State private var suggestionIndex: Int = -1
@@ -35,22 +34,6 @@ struct FileListPaneView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header area (nav + path + filter + stats)
             VStack(alignment: .leading, spacing: 7) {
-                if !title.isEmpty {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.headline)
-                        if isActive {
-                            Text("Active")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.16))
-                                .foregroundStyle(Color.accentColor)
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-
                 // Row 1: Grouped navigation pill + rounded path bar
                 HStack(spacing: 7) {
                     HStack(spacing: 1) {
@@ -91,8 +74,13 @@ struct FileListPaneView: View {
                             .textFieldStyle(.plain)
                             .font(.system(size: 12, design: .monospaced))
                             .focused($pathFocused)
+                            .accessibilityIdentifier("pane.\(viewModel.paneLabel).pathField")
                             .onAppear {
                                 pathDraft = viewModel.pathText
+                            }
+                            .onChange(of: viewModel.id) { _, _ in
+                                pathDraft = viewModel.pathText
+                                suggestionIndex = -1
                             }
                             .onChange(of: viewModel.pathText) { _, newPath in
                                 if !pathFocused {
@@ -203,6 +191,7 @@ struct FileListPaneView: View {
                         TextField("Quick filter", text: $viewModel.quickFilter)
                             .textFieldStyle(.plain)
                             .font(.system(size: 11.5))
+                            .accessibilityIdentifier("pane.\(viewModel.paneLabel).quickFilter")
                         if !viewModel.quickFilter.isEmpty {
                             Button {
                                 viewModel.quickFilter = ""
@@ -245,6 +234,7 @@ struct FileListPaneView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Toggle Search")
+                    .accessibilityIdentifier("pane.\(viewModel.paneLabel).searchToggle")
 
                     Spacer(minLength: 8)
 
@@ -262,6 +252,7 @@ struct FileListPaneView: View {
             if showSearch {
                 Divider()
                 SearchUIView(paneVM: viewModel)
+                    .id(viewModel.id)
                     .padding(.horizontal, 6)
             }
 
@@ -289,7 +280,7 @@ struct FileListPaneView: View {
                 columnCustomization: viewModel.paneLabel == "right" ? $columnsStore.rightCustomization : $columnsStore.leftCustomization
             ) {
                 TableColumn("Drag") { entry in
-                    if entry.isParentNavigation {
+                    if entry.isParentNavigation || viewModel.isInsideArchive {
                         Color.clear
                     } else {
                         Image(systemName: "line.3.horizontal")
@@ -326,16 +317,17 @@ struct FileListPaneView: View {
                             let icon = iconInfo(for: entry)
                             let style = FileIconStyle(rawValue: fileIconStyleRaw) ?? .sfSymbols
                             HStack(spacing: 6) {
-                                switch style {
-                                case .sfSymbols:
+                                if viewModel.isInsideArchive || style == .sfSymbols {
                                     Image(systemName: icon.symbol)
                                         .foregroundStyle(icon.color)
                                         .font(.system(size: 12.5))
                                         .frame(width: 16, alignment: .center)
-                                case .nativeIcons:
-                                    FileRowIconView(url: entry.url, modificationDate: entry.modificationDate, useThumbnail: false)
-                                case .thumbnails:
-                                    FileRowIconView(url: entry.url, modificationDate: entry.modificationDate, useThumbnail: true)
+                                } else {
+                                    FileRowIconView(
+                                        url: entry.url,
+                                        modificationDate: entry.modificationDate,
+                                        useThumbnail: style == .thumbnails
+                                    )
                                 }
                                 Text(entry.name)
                                     .lineLimit(1)
@@ -435,6 +427,7 @@ struct FileListPaneView: View {
             .contextMenu(forSelectionType: String.self) { selectedIDs in
                 rowContextMenu(for: selectedIDs)
             }
+            .accessibilityIdentifier("pane.\(viewModel.paneLabel).table")
             .background(PaneTableFocusAnchor(isActive: isActive, focusToken: focusToken, tableViewBox: tableViewBox))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
@@ -443,7 +436,6 @@ struct FileListPaneView: View {
             }
             .onChange(of: viewModel.selectedIDs) { _, newValue in
                 guard let selectedID = newValue.first else {
-                    lastSelectedID = nil
                     Task {
                         await DebugEventLogger.shared.log(category: "pane", action: "selection-cleared")
                     }
@@ -458,7 +450,6 @@ struct FileListPaneView: View {
                     )
                 }
                 onActivate()
-                lastSelectedID = selectedID
             }
 
             Divider()
@@ -487,6 +478,7 @@ struct FileListPaneView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .accessibilityIdentifier("pane.\(viewModel.paneLabel).footerSummary")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -798,7 +790,7 @@ struct FileListPaneView: View {
             return
         }
         if entry.isDirectory || viewModel.isArchive(entry) {
-            Task { await viewModel.navigateTo(entry.url) }
+            Task { await viewModel.navigate(to: entry.url) }
             return
         }
         NSWorkspace.shared.open(entry.url)
@@ -808,7 +800,7 @@ struct FileListPaneView: View {
         if let onQuickLook {
             onQuickLook(entry)
         } else {
-            viewModel.quickLook(entry)
+            QuickLookController.shared.toggle(urls: [entry.url])
         }
     }
 

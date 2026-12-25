@@ -56,18 +56,26 @@ final class ButtonBarStore: ObservableObject {
     static let numCols = ButtonBarDefaults.columnCount
     private static let udKey = "settings.buttonBarSlots"
 
+    private static let cachedDefaults: [[ButtonSlot]] = ButtonBarDefaults.slots()
     @Published var rows: [[ButtonSlot]]
+    nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     private init() {
-        rows = Self.defaultSlots()
+        rows = Self.cachedDefaults
         load()
         // Reload when iCloud pushes updated settings from another machine.
-        NotificationCenter.default.addObserver(
+        cloudObserver = NotificationCenter.default.addObserver(
             forName: .dopusCloudSettingsDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.load() }
+        }
+    }
+
+    deinit {
+        if let obs = cloudObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -84,7 +92,7 @@ final class ButtonBarStore: ObservableObject {
     /// differs from the shipping default.
     func isCustomizedSlot(for event: NSEvent) -> Bool {
         guard let (row, col) = slotCoord(for: event) else { return false }
-        let defaults = Self.defaultSlots()
+        let defaults = Self.cachedDefaults
         guard defaults.indices.contains(row), defaults[row].indices.contains(col) else { return false }
         let cur = rows[row][col]
         let def = defaults[row][col]

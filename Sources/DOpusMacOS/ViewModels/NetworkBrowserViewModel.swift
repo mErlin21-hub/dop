@@ -36,11 +36,15 @@ final class NetworkBrowserViewModel: ObservableObject {
     private let browserQueue = DispatchQueue(label: "com.rvandlik.dopus.network-browser")
     private var browsers: [String: NWBrowser] = [:]
     private var resultsByType: [String: [DiscoveredServer]] = [:]
+    private var scanTimerTask: Task<Void, Never>?
     nonisolated(unsafe) private var mountObservers: [any NSObjectProtocol] = []
 
     deinit {
         for observer in mountObservers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        for browser in browsers.values {
+            browser.cancel()
         }
     }
 
@@ -53,6 +57,8 @@ final class NetworkBrowserViewModel: ObservableObject {
     }
 
     func stop() {
+        scanTimerTask?.cancel()
+        scanTimerTask = nil
         for browser in browsers.values {
             browser.cancel()
         }
@@ -120,7 +126,11 @@ final class NetworkBrowserViewModel: ObservableObject {
     }
 
     func connect(to server: DiscoveredServer) async -> URL? {
-        await mount(url: server.connectURL)
+        let mounted = await mount(url: server.connectURL)
+        if mounted != nil {
+            recordRecentServer(server.connectURL.absoluteString)
+        }
+        return mounted
     }
 
     func mount(url: URL) async -> URL? {
@@ -128,7 +138,20 @@ final class NetworkBrowserViewModel: ObservableObject {
         errorMessage = nil
         defer { isConnecting = false }
 
+        final class ResumeGate: @unchecked Sendable {
+            private let lock = NSLock()
+            private var resumed = false
+            func tryAcquire() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if resumed { return false }
+                resumed = true
+                return true
+            }
+        }
+
         let result: (status: Int32, mountpoints: [String]) = await withCheckedContinuation { continuation in
+            let gate = ResumeGate()
             var requestID: AsyncRequestID?
             let syncStatus = NetFSMountURLAsync(
                 url as CFURL,
@@ -140,11 +163,12 @@ final class NetworkBrowserViewModel: ObservableObject {
                 &requestID,
                 DispatchQueue.main
             ) { status, _, mountpointsRef in
+                guard gate.tryAcquire() else { return }
                 let paths = (mountpointsRef as? [String]) ?? []
                 continuation.resume(returning: (Int32(status), paths))
             }
 
-            if syncStatus != 0 {
+            if syncStatus != 0, gate.tryAcquire() {
                 continuation.resume(returning: (Int32(syncStatus), []))
             }
         }
@@ -224,6 +248,7 @@ final class NetworkBrowserViewModel: ObservableObject {
     }
 
     private func startBonjourDiscovery() {
+        scanTimerTask?.cancel()
         isScanning = true
         for serviceType in Self.bonjourTypes {
             let descriptor = NWBrowser.Descriptor.bonjour(type: serviceType, domain: "local.")
@@ -256,6 +281,17 @@ final class NetworkBrowserViewModel: ObservableObject {
 
             browsers[serviceType] = browser
             browser.start(queue: browserQueue)
+        }
+
+        // Stop the initial scanning spinner after 4s while keeping live discovery active.
+        scanTimerTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.isScanning = false
         }
     }
 

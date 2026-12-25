@@ -144,8 +144,13 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
 
     @objc private func openMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let win = NSApp.windows.first(where: { $0.canBecomeMain }) {
+        let mainWindow = NSApp.windows.first { win in
+            win.canBecomeMain && win.identifier?.rawValue != "dopus-help" && !win.title.contains("Settings") && win.title != "DOpus Help"
+        } ?? NSApp.windows.first(where: { $0.canBecomeMain })
+        if let win = mainWindow {
             win.makeKeyAndOrderFront(nil)
+        } else {
+            NSApp.sendAction(#selector(NSWindow.newWindowForTab(_:)), to: nil, from: nil)
         }
     }
 
@@ -155,7 +160,7 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
         NotificationCenter.default.post(
             name: .dopusNavigateIntent,
             object: nil,
-            userInfo: ["path": path, "pane": "left"]
+            userInfo: ["path": path, "pane": "active"]
         )
     }
 

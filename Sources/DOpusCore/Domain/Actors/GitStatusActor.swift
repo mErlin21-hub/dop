@@ -1,12 +1,9 @@
 import Foundation
-import OSLog
 
 /// Queries Git working-tree status for files in a directory.
 /// Returns statuses keyed by canonical absolute file URL. Degrades gracefully
 /// (empty result) when git is unavailable or the path isn't a repo.
 package actor GitStatusActor {
-    private let logger = Logger(subsystem: "com.dopus.app", category: "GitStatusActor")
-
     package init() {}
 
     /// Fetch status for every changed file under `directory`'s repository.
@@ -14,7 +11,7 @@ package actor GitStatusActor {
     package func getStatuses(in directory: URL) async -> [URL: GitStatus] {
         guard let toplevel = await repositoryRoot(for: directory) else { return [:] }
         guard let outputData = try? await runGit(
-            ["-C", directory.path, "status", "--porcelain=v1", "-z"],
+            ["status", "--porcelain=v1", "-z", "--", "."],
             workingDirectory: directory
         ) else { return [:] }
         return Self.parsePorcelainZ(outputData, repoRoot: toplevel)
@@ -29,7 +26,7 @@ package actor GitStatusActor {
 
     private func repositoryRoot(for directory: URL) async -> URL? {
         guard let outputData = try? await runGit(
-            ["-C", directory.path, "rev-parse", "--show-toplevel"],
+            ["rev-parse", "--show-toplevel"],
             workingDirectory: directory
         ), let output = String(data: outputData, encoding: .utf8) else { return nil }
         let path = output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,11 +39,32 @@ package actor GitStatusActor {
 #else
         final class ProcessBox: @unchecked Sendable {
             let process = Process()
+            private let lock = NSLock()
+            private var cancelled = false
+
+            func startOrCancel() throws -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                if cancelled { return false }
+                try process.run()
+                return true
+            }
+
+            func cancel() {
+                lock.lock()
+                cancelled = true
+                let running = process.isRunning
+                lock.unlock()
+                if running {
+                    process.terminate()
+                }
+            }
         }
         let box = ProcessBox()
         box.process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         box.process.arguments = args
         box.process.currentDirectoryURL = workingDirectory
+        box.process.standardInput = FileHandle.nullDevice
 
         let outputPipe = Pipe()
         let errorPipe = Pipe()
@@ -61,7 +79,10 @@ package actor GitStatusActor {
                     let outBox = DataBox()
 
                     do {
-                        try box.process.run()
+                        guard try box.startOrCancel() else {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
                     } catch {
                         continuation.resume(throwing: error)
                         return
@@ -89,9 +110,7 @@ package actor GitStatusActor {
                 }
             }
         } onCancel: {
-            if box.process.isRunning {
-                box.process.terminate()
-            }
+            box.cancel()
         }
 #endif
     }

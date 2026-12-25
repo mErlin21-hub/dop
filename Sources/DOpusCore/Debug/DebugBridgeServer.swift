@@ -39,9 +39,14 @@ package final class DebugBridgeServer {
         guard listener == nil else { return }
 
         do {
+            guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+                await DebugEventLogger.shared.log(category: "debug-bridge", action: "start-failed", payload: ["error": "invalid port \(port)"])
+                return
+            }
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            let listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+            let listener = try NWListener(using: params)
 
             listener.newConnectionHandler = { connection in
                 Task { @MainActor in
@@ -73,7 +78,6 @@ package final class DebugBridgeServer {
     }
 
     package func stop() async {
-        guard DebugRuntime.enabled else { return }
         listener?.cancel()
         listener = nil
         await DebugEventLogger.shared.log(category: "debug-bridge", action: "stopped")

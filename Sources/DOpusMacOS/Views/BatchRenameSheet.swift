@@ -6,12 +6,14 @@ import SwiftUI
 struct BatchRenameSheet: View {
     let urls: [URL]
     let lastRecord: BatchRenameRecord?
-    let onApply: ([BatchRenamePreviewItem]) -> Void
-    let onUndoLast: () -> Void
+    let onApply: ([BatchRenamePreviewItem]) -> String?
+    let onUndoLast: () -> String?
     let onCancel: () -> Void
 
     @State private var rule = BatchRenameRule()
     @State private var previewItems: [BatchRenamePreviewItem] = []
+    @State private var errorMessage: String?
+    @State private var previewTask: Task<Void, Never>?
 
     private var changedCount: Int {
         previewItems.filter(\.changed).count
@@ -27,14 +29,43 @@ struct BatchRenameSheet: View {
             Divider()
             controls
                 .padding(14)
+            if let errorMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                    Text(errorMessage)
+                        .font(.caption)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        self.errorMessage = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.red.opacity(0.08))
+            }
             Divider()
             previewList
             Divider()
             footer
         }
         .frame(minWidth: 720, minHeight: 520)
+        .accessibilityIdentifier("sheet.batchRename")
         .onAppear { recompute() }
-        .onChange(of: rule) { _, _ in recompute() }
+        .onChange(of: rule) { _, _ in
+            errorMessage = nil
+            recompute()
+        }
+        .onDisappear {
+            previewTask?.cancel()
+            previewTask = nil
+        }
     }
 
     private var header: some View {
@@ -183,7 +214,7 @@ struct BatchRenameSheet: View {
 
             if lastRecord != nil {
                 Button("Undo Last") {
-                    onUndoLast()
+                    errorMessage = onUndoLast()
                 }
             }
 
@@ -191,7 +222,7 @@ struct BatchRenameSheet: View {
                 .keyboardShortcut(.cancelAction)
 
             Button("Rename \(changedCount) Items") {
-                onApply(previewItems)
+                errorMessage = onApply(previewItems)
             }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
@@ -202,6 +233,21 @@ struct BatchRenameSheet: View {
     }
 
     private func recompute() {
-        previewItems = BatchRenameEngine.preview(urls: urls, rule: rule)
+        previewTask?.cancel()
+        let currentURLs = urls
+        let currentRule = rule
+        if currentURLs.count <= 100 {
+            previewItems = BatchRenameEngine.preview(urls: currentURLs, rule: currentRule)
+            return
+        }
+        previewTask = Task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            let computed = await Task.detached(priority: .userInitiated) {
+                BatchRenameEngine.preview(urls: currentURLs, rule: currentRule)
+            }.value
+            guard !Task.isCancelled else { return }
+            previewItems = computed
+        }
     }
 }

@@ -40,11 +40,11 @@ struct DriveStripView: View {
         .onAppear { loadVolumes() }
         .onReceive(
             NSWorkspace.shared.notificationCenter
-                .publisher(for: NSNotification.Name("NSWorkspaceDidMountNotification"))
+                .publisher(for: NSWorkspace.didMountNotification)
         ) { _ in loadVolumes() }
         .onReceive(
             NSWorkspace.shared.notificationCenter
-                .publisher(for: NSNotification.Name("NSWorkspaceDidUnmountNotification"))
+                .publisher(for: NSWorkspace.didUnmountNotification)
         ) { _ in loadVolumes() }
     }
 
@@ -68,7 +68,7 @@ struct DriveStripView: View {
 // MARK: - Volume model
 
 private struct VolumeItem: Identifiable {
-    let id = UUID()
+    var id: String { url.path }
     let name: String
     let url: URL
     let isRoot: Bool

@@ -12,6 +12,7 @@ package struct SearchUIView: View {
     @ObservedObject var paneVM: PaneViewModel
     @State private var searchText: String = ""
     @State private var searchMode: SearchMode = .filename
+    @State private var useRegex: Bool = false
     @State private var isSearching: Bool = false
     @State private var hasSearched: Bool = false
     @State private var searchMatches: [SearchMatch] = []
@@ -43,6 +44,12 @@ package struct SearchUIView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 150)
+
+                if searchMode == .content {
+                    Toggle("Regex", isOn: $useRegex)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                }
 
                 if isSearching {
                     ProgressView()
@@ -190,7 +197,7 @@ package struct SearchUIView: View {
                         if searchMatches.count >= 200 { break }
                     }
                 case .content:
-                    let pattern = NSRegularExpression.escapedPattern(for: query)
+                    let pattern = useRegex ? query : NSRegularExpression.escapedPattern(for: query)
                     for try await match in searchActor.searchContent(
                         pattern: pattern,
                         in: scope,

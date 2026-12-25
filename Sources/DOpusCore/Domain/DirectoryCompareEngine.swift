@@ -68,11 +68,18 @@ package enum DirectoryCompareEngine {
                 } else if l.size != r.size {
                     status = compareDates(left: l.modificationDate, right: r.modificationDate, fallback: .different)
                 } else if verifyChecksum {
-                    let lh = try await FileInspectorService.computeHashes(for: l.url).sha256
-                    let rh = try await FileInspectorService.computeHashes(for: r.url).sha256
-                    if lh == rh {
-                        status = .identical
-                    } else {
+                    async let lhTask = FileInspectorService.sha256(for: l.url)
+                    async let rhTask = FileInspectorService.sha256(for: r.url)
+                    do {
+                        let (lh, rh) = try await (lhTask, rhTask)
+                        if lh == rh {
+                            status = .identical
+                        } else {
+                            status = compareDates(left: l.modificationDate, right: r.modificationDate, fallback: .different)
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
                         status = compareDates(left: l.modificationDate, right: r.modificationDate, fallback: .different)
                     }
                 } else {

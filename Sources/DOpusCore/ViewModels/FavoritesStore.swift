@@ -27,7 +27,10 @@ package final class FavoritesStore: ObservableObject {
     }
 
     package func add(path: String) {
-        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let standardized = URL(fileURLWithPath: expanded).standardizedFileURL.path
         guard !favorites.contains(where: { $0.path == standardized }) else { return }
         let raw = URL(fileURLWithPath: standardized).lastPathComponent
         let name = raw.isEmpty ? standardized : raw
@@ -41,8 +44,10 @@ package final class FavoritesStore: ObservableObject {
     }
 
     package func rename(id: UUID, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         guard let idx = favorites.firstIndex(where: { $0.id == id }) else { return }
-        favorites[idx].name = newName
+        favorites[idx].name = trimmed
         save()
     }
 

@@ -75,9 +75,11 @@ struct PadPaneView: View {
                         if entry.isParentNavigation {
                             Task { await viewModel.goUp() }
                         } else if entry.isDirectory || viewModel.isArchive(entry) {
-                            Task { await viewModel.navigateTo(entry.url) }
-                        } else {
-                            viewModel.openSelected()
+                            Task { await viewModel.navigate(to: entry.url) }
+                        } else if !viewModel.isInsideArchive {
+                            Task { @MainActor in
+                                await UIApplication.shared.open(entry.url)
+                            }
                         }
                     }
                 }

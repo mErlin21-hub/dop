@@ -68,12 +68,12 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
 
     package var modifiedText: String {
         guard let modificationDate else { return "--" }
-        return Self.dateFormatter.string(from: modificationDate)
+        return modificationDate.formatted(date: .numeric, time: .shortened)
     }
 
     package var createdText: String {
         guard let creationDate else { return "--" }
-        return Self.dateFormatter.string(from: creationDate)
+        return creationDate.formatted(date: .numeric, time: .shortened)
     }
 
     package var permissionsText: String {
@@ -122,11 +122,4 @@ package struct FileEntry: Identifiable, Hashable, Sendable {
             isParentNavigation: true
         )
     }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter
-    }()
 }

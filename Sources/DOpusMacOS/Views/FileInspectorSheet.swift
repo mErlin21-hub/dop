@@ -22,6 +22,21 @@ struct FileInspectorSheet: View {
     @State private var sha256: String?
     @State private var md5: String?
     @State private var verifyInput: String = ""
+    @State private var hashTask: Task<Void, Never>?
+
+    private var parsedOctal: Int? {
+        let trimmed = octalText.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              let parsed = Int(trimmed, radix: 8),
+              (0...0o777).contains(parsed) else {
+            return nil
+        }
+        return parsed
+    }
+
+    private var isOctalValid: Bool {
+        parsedOctal != nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +80,12 @@ struct FileInspectorSheet: View {
             }
         }
         .frame(minWidth: 520, minHeight: 540)
+        .accessibilityIdentifier("sheet.inspector")
         .task(id: url) { await load() }
+        .onDisappear {
+            hashTask?.cancel()
+            hashTask = nil
+        }
     }
 
     private func header(_ info: FileInspection) -> some View {
@@ -102,10 +122,10 @@ struct FileInspectorSheet: View {
                     infoRow("Items", "\(count) files")
                 }
                 if let created = info.creationDate {
-                    infoRow("Created", Self.formatter.string(from: created))
+                    infoRow("Created", created.formatted(date: .abbreviated, time: .standard))
                 }
                 if let modified = info.modificationDate {
-                    infoRow("Modified", Self.formatter.string(from: modified))
+                    infoRow("Modified", modified.formatted(date: .abbreviated, time: .standard))
                 }
                 infoRow("UTI", info.contentTypeIdentifier, monospaced: true)
                 if let owner = info.ownerName, let group = info.groupName {
@@ -143,9 +163,8 @@ struct FileInspectorSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.body, design: .monospaced))
                         .frame(width: 80)
-                        .onChange(of: octalText) { _, newValue in
-                            if let parsed = Int(newValue.trimmingCharacters(in: .whitespaces), radix: 8),
-                               (0...0o777).contains(parsed) {
+                        .onChange(of: octalText) { _, _ in
+                            if let parsed = parsedOctal {
                                 permBits = parsed
                             }
                         }
@@ -154,6 +173,12 @@ struct FileInspectorSheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .disabled(!isOctalValid)
+                    if !isOctalValid {
+                        Text("Enter 0000–0777 (octal)")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                     Spacer()
                 }
             }
@@ -237,7 +262,7 @@ struct FileInspectorSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Button {
-                        Task { await calculateHashes(info.url) }
+                        startHashCalculation(info.url)
                     } label: {
                         if isHashing {
                             ProgressView().controlSize(.small)
@@ -334,14 +359,24 @@ struct FileInspectorSheet: View {
     }
 
     private func load() async {
+        hashTask?.cancel()
+        hashTask = nil
+        isHashing = false
+        sha256 = nil
+        md5 = nil
+        verifyInput = ""
+        statusMessage = nil
         isLoading = true
         errorMessage = nil
         do {
             let info = try await FileInspectorService.inspect(url, calculateFolderSize: true)
+            guard !Task.isCancelled else { return }
             inspection = info
             permBits = info.posixPermissions
             octalText = info.octalPermissions
             tags = info.tags
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -349,9 +384,14 @@ struct FileInspectorSheet: View {
     }
 
     private func applyPermissions(_ targetURL: URL) {
+        guard let bits = parsedOctal else {
+            statusMessage = "Invalid octal permissions (expected 0000–0777)."
+            return
+        }
+        permBits = bits
         do {
-            try FileInspectorService.setPermissions(permBits, on: targetURL)
-            statusMessage = "Permissions updated to \(String(format: "%04o", permBits & 0o777))."
+            try FileInspectorService.setPermissions(bits, on: targetURL)
+            statusMessage = "Permissions updated to \(String(format: "%04o", bits & 0o777))."
             onMetadataChanged()
         } catch {
             statusMessage = "Failed: \(error.localizedDescription)"
@@ -375,22 +415,25 @@ struct FileInspectorSheet: View {
         }
     }
 
-    private func calculateHashes(_ targetURL: URL) async {
+    private func startHashCalculation(_ targetURL: URL) {
+        hashTask?.cancel()
         isHashing = true
-        do {
-            let hashes = try await FileInspectorService.computeHashes(for: targetURL)
-            sha256 = hashes.sha256
-            md5 = hashes.md5
-        } catch {
-            statusMessage = "Checksum failed: \(error.localizedDescription)"
+        statusMessage = nil
+        hashTask = Task {
+            do {
+                let hashes = try await FileInspectorService.computeHashes(for: targetURL)
+                guard !Task.isCancelled else { return }
+                sha256 = hashes.sha256
+                md5 = hashes.md5
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                statusMessage = "Checksum failed: \(error.localizedDescription)"
+            }
+            if !Task.isCancelled {
+                isHashing = false
+            }
         }
-        isHashing = false
     }
-
-    private static let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .medium
-        return f
-    }()
 }

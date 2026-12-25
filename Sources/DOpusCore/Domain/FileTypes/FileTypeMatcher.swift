@@ -21,27 +21,10 @@ package final class FileTypeMatcher: Sendable {
         findMatchingRule(for: entry)?.action
     }
 
-    /// Check if a file is likely an archive based on type or extension
+    /// Check if a file is a supported browsable archive (aligned with `ArchiveActor`).
     package func isArchive(_ entry: FileEntry) -> Bool {
         guard !entry.isDirectory, !entry.isParentNavigation else { return false }
-
-        let archiveUTIs = [
-            "com.pkware.zip-archive",
-            "org.gnu.gnu-zip-archive",
-            "com.apple.bom-archive",
-            "public.tar-archive",
-            "org.7-zip.7-zip-archive",
-            "com.rar.archive"
-        ]
-
-        // Check by UTType
-        if archiveUTIs.contains(entry.contentType.identifier) {
-            return true
-        }
-
-        // Check by extension (fallback)
-        let ext = entry.url.pathExtension.lowercased()
-        return ["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "lha", "sit", "tgz", "tbz2", "tbz", "txz"].contains(ext)
+        return ArchiveActor.detectFormat(for: entry.url) != nil
     }
 
     /// Check if file matches all conditions (empty conditions never match).

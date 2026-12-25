@@ -18,7 +18,6 @@ struct ContentView: View {
 
     @AppStorage("settings.showFavorites") private var showFavorites: Bool = true
 
-    @State private var progress: CopyProgress?   // kept for conflict resolver internal use
     @StateObject private var opsQueue = OperationsQueue()
     @State private var drawerExpanded = false
     @ObservedObject private var shellVars = CoreShellVariablesStore.shared
@@ -32,6 +31,8 @@ struct ContentView: View {
     @State private var activePane: PaneSide = .left
     @State private var showNetworkBrowser = false
     @State private var showCompareSheet = false
+    @State private var compareLeftURL: URL?
+    @State private var compareRightURL: URL?
     @State private var batchRenameURLs: [URL]?
     @State private var lastBatchRenameRecord: BatchRenameRecord?
     @State private var inspectingURL: URL?
@@ -91,21 +92,11 @@ struct ContentView: View {
                 .padding(.vertical, 6)
                 .background(Color(NSColor.windowBackgroundColor))
 
-            if !opsQueue.isEmpty && (showOperationLog || opsQueue.hasRunning) {
-                Divider()
-                CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(NSColor.windowBackgroundColor))
-                if drawerExpanded {
-                    Divider()
-                    OperationsDrawer(queue: opsQueue)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color(NSColor.windowBackgroundColor))
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
+            OperationsFooterView(
+                queue: opsQueue,
+                isExpanded: $drawerExpanded,
+                showOperationLog: showOperationLog
+            )
 
             if showSystemStatusFooter {
                 Divider()
@@ -153,6 +144,7 @@ struct ContentView: View {
         .background(HostWindowAnchor(windowBox: hostWindowBox, viewBox: nil))
         .onDisappear {
             removeKeyMonitor()
+            AppleScriptCommandRouter.shared.handlers = nil
             leftTabs.cleanupAll()
             rightTabs.cleanupAll()
             Task { await DOpusIPCServer.shared.stop() }
@@ -167,23 +159,38 @@ struct ContentView: View {
             guard let path = note.userInfo?["path"] as? String else { return }
             let url = URL(fileURLWithPath: path)
             let pane = note.userInfo?["pane"] as? String
-            let target = pane == "right" ? rightTabs : leftTabs
-            activePane = pane == "right" ? .right : .left
-            Task { await target.active.navigate(to: url) }
+            let targetSide: PaneSide
+            switch pane {
+            case "left":  targetSide = .left
+            case "right": targetSide = .right
+            default:      targetSide = activePane
+            }
+            activePane = targetSide
+            let target = targetSide == .right ? rightTabs : leftTabs
+            Task {
+                await target.active.navigate(to: url)
+                focusActivePaneTable()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenNetworkBrowser)) { _ in
             showNetworkBrowser = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenCompare)) { _ in
+            compareLeftURL = leftTabs.active.currentURL
+            compareRightURL = rightTabs.active.currentURL
             showCompareSheet = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenBatchRename)) { _ in
             openBatchRenameForActivePane()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dopusOpenInspector)) { _ in
-            if let entry = activeSelectedPane.selectedEntry {
+            if activeSelectedPane.isInsideArchive {
+                if let archiveURL = activeSelectedPane.archiveURL {
+                    inspectingURL = archiveURL
+                }
+            } else if let entry = activeSelectedPane.selectedEntry {
                 inspectingURL = entry.url
-            } else if !activeSelectedPane.isInsideArchive {
+            } else {
                 inspectingURL = activeSelectedPane.currentURL
             }
         }
@@ -214,10 +221,15 @@ struct ContentView: View {
                 onQuickLook: { QuickLookController.shared.toggle(urls: [entry.url]) }
             )
         }
-        .sheet(isPresented: $showCompareSheet) {
+        .sheet(isPresented: $showCompareSheet, onDismiss: {
+            compareLeftURL = nil
+            compareRightURL = nil
+        }) {
+            let leftURL = compareLeftURL ?? leftTabs.active.currentURL
+            let rightURL = compareRightURL ?? rightTabs.active.currentURL
             CompareSyncSheet(
-                leftDir: leftTabs.active.currentURL,
-                rightDir: rightTabs.active.currentURL,
+                leftDir: leftURL,
+                rightDir: rightURL,
                 includeHidden: leftTabs.active.showHiddenFiles || rightTabs.active.showHiddenFiles,
                 onSelectDifferences: { leftIDs, rightIDs in
                     leftTabs.active.selectedIDs = leftIDs
@@ -228,7 +240,7 @@ struct ContentView: View {
                     runTransfer(
                         mode: .copy,
                         sources: urls,
-                        destination: rightTabs.active.currentURL,
+                        destination: rightURL,
                         policy: .overwrite,
                         sourcePane: leftTabs.active,
                         destinationPane: rightTabs.active
@@ -239,13 +251,17 @@ struct ContentView: View {
                     runTransfer(
                         mode: .copy,
                         sources: urls,
-                        destination: leftTabs.active.currentURL,
+                        destination: leftURL,
                         policy: .overwrite,
                         sourcePane: rightTabs.active,
                         destinationPane: leftTabs.active
                     )
                 },
-                onClose: { showCompareSheet = false }
+                onClose: {
+                    showCompareSheet = false
+                    compareLeftURL = nil
+                    compareRightURL = nil
+                }
             )
         }
         .sheet(isPresented: Binding(
@@ -263,20 +279,22 @@ struct ContentView: View {
                             batchRenameURLs = nil
                             let pane = activeSelectedPane
                             Task { await pane.load() }
+                            return nil
                         } catch {
-                            activeSelectedPane.errorMessage = error.localizedDescription
+                            return error.localizedDescription
                         }
                     },
                     onUndoLast: {
-                        guard let record = lastBatchRenameRecord else { return }
+                        guard let record = lastBatchRenameRecord else { return nil }
                         do {
                             try BatchRenameEngine.undo(record)
                             lastBatchRenameRecord = nil
                             batchRenameURLs = nil
                             let pane = activeSelectedPane
                             Task { await pane.load() }
+                            return nil
                         } catch {
-                            activeSelectedPane.errorMessage = "Undo failed: \(error.localizedDescription)"
+                            return "Undo failed: \(error.localizedDescription)"
                         }
                     },
                     onCancel: { batchRenameURLs = nil }
@@ -300,13 +318,34 @@ struct ContentView: View {
         }
         .alert("Resolve file conflicts", isPresented: $showConflictResolver, presenting: pendingTransfer) { pending in
             Button("Overwrite") {
-                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .overwrite)
+                runTransfer(
+                    mode: pending.mode,
+                    sources: pending.sources,
+                    destination: pending.destination,
+                    policy: .overwrite,
+                    sourcePane: pending.sourcePane,
+                    destinationPane: pending.destinationPane
+                )
             }
             Button("Skip") {
-                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .skip)
+                runTransfer(
+                    mode: pending.mode,
+                    sources: pending.sources,
+                    destination: pending.destination,
+                    policy: .skip,
+                    sourcePane: pending.sourcePane,
+                    destinationPane: pending.destinationPane
+                )
             }
             Button("Rename") {
-                runTransfer(mode: pending.mode, sources: pending.sources, destination: pending.destination, policy: .rename)
+                runTransfer(
+                    mode: pending.mode,
+                    sources: pending.sources,
+                    destination: pending.destination,
+                    policy: .rename,
+                    sourcePane: pending.sourcePane,
+                    destinationPane: pending.destinationPane
+                )
             }
             Button("Cancel", role: .cancel) {
                 pendingTransfer = nil
@@ -323,6 +362,7 @@ struct ContentView: View {
                     Image(systemName: "sidebar.left")
                 }
                 .help("Toggle Favorites Sidebar (⌘B)")
+                .accessibilityIdentifier("toolbar.toggleSidebar")
             }
             ToolbarItemGroup(placement: .automatic) {
                 Button {
@@ -331,6 +371,7 @@ struct ContentView: View {
                     Image(systemName: "network")
                 }
                 .help("Browse Network (⌘K)")
+                .accessibilityIdentifier("toolbar.network")
                 .popover(isPresented: $showNetworkBrowser, arrowEdge: .bottom) {
                     NetworkBrowserView(
                         onNavigate: { url in
@@ -346,11 +387,14 @@ struct ContentView: View {
                 }
 
                 Button {
+                    compareLeftURL = leftTabs.active.currentURL
+                    compareRightURL = rightTabs.active.currentURL
                     showCompareSheet = true
                 } label: {
                     Image(systemName: "rectangle.on.rectangle.angled")
                 }
                 .help("Compare & Sync Panes (⌘D)")
+                .accessibilityIdentifier("toolbar.compare")
 
                 Button {
                     toggleActivePane()
@@ -358,6 +402,7 @@ struct ContentView: View {
                     Image(systemName: "arrow.left.arrow.right")
                 }
                 .help("Switch Active Pane (Tab)")
+                .accessibilityIdentifier("toolbar.switchPane")
 
                 Button {
                     promptNewFolderInActivePane()
@@ -365,6 +410,7 @@ struct ContentView: View {
                     Image(systemName: "folder.badge.plus")
                 }
                 .help("New Folder")
+                .accessibilityIdentifier("toolbar.newFolder")
 
                 Button {
                     Task { await activeSelectedPane.load() }
@@ -372,6 +418,7 @@ struct ContentView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help("Refresh Active Pane")
+                .accessibilityIdentifier("toolbar.refresh")
             }
         }
     }
@@ -420,9 +467,11 @@ struct ContentView: View {
                     viewingEntry = entry
                 },
                 onGetInfo: { entry in
+                    guard !tabs.active.isInsideArchive else { return }
                     inspectingURL = entry.url
                 },
                 onBatchRename: { urls in
+                    guard !tabs.active.isInsideArchive else { return }
                     batchRenameURLs = urls
                 },
                 onCalculateFolderSizes: { dirs in
@@ -433,6 +482,7 @@ struct ContentView: View {
                 onRequestTableFocus: { focusActivePaneTable() },
                 tableViewBox: side == .left ? leftTableBox : rightTableBox
             )
+            .id(tabs.active.id)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(HostWindowAnchor(windowBox: nil, viewBox: side == .left ? leftPaneBox : rightPaneBox))
@@ -447,6 +497,7 @@ struct ContentView: View {
         )
         .shadow(color: Color.black.opacity(isActive ? 0.12 : 0.05), radius: 4, y: 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("pane.\(side.rawValue)")
     }
 
     private func startTransfer(mode: TransferMode) {
@@ -455,8 +506,6 @@ struct ContentView: View {
 
     @MainActor
     private func executeTransfer(mode: TransferMode) async {
-        progress = nil
-
         let (sourcePane, destinationPane) = directionalPanes()
 
         if destinationPane.isInsideArchive {
@@ -522,7 +571,14 @@ struct ContentView: View {
         )
 
         if selectedConflictPolicy == .ask && conflicts > 0 {
-            pendingTransfer = PendingTransfer(mode: mode, sources: sources, destination: destination, conflicts: conflicts)
+            pendingTransfer = PendingTransfer(
+                mode: mode,
+                sources: sources,
+                destination: destination,
+                conflicts: conflicts,
+                sourcePane: sourcePane,
+                destinationPane: destinationPane
+            )
             showConflictResolver = true
             return
         }
@@ -635,7 +691,6 @@ struct ContentView: View {
                     stream = await fileSystem.moveItems(sources, to: destination, policy: policy)
                 }
                 for try await update in stream {
-                    progress = update
                     opsQueue.update(id: opID) {
                         $0.progress = update.fraction
                         $0.currentItem = update.currentName
@@ -674,13 +729,13 @@ struct ContentView: View {
                     payload: ["message": error.localizedDescription]
                 )
             }
-            progress = nil
         }
         opsQueue.register(id: opID, task: task)
     }
 
     @MainActor
     private func configureIPCServer() async {
+        configureAppleScriptRouter()
         do {
             try await DOpusIPCServer.shared.start { request in
                 await MainActor.run {
@@ -690,6 +745,89 @@ struct ContentView: View {
         } catch {
             Logger.operations.error("IPC server failed to start: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    @MainActor
+    private func configureAppleScriptRouter() {
+        AppleScriptCommandRouter.shared.handlers = .init(
+            navigate: { path, pane in
+                let targetSide: PaneSide
+                switch pane {
+                case "left":  targetSide = .left
+                case "right": targetSide = .right
+                default:      targetSide = self.activePane
+                }
+                self.activePane = targetSide
+                let target = targetSide == .left ? self.leftTabs.active : self.rightTabs.active
+                let url = URL(fileURLWithPath: path)
+                Task {
+                    await target.navigate(to: url)
+                    self.focusActivePaneTable()
+                }
+                return .success("Navigating \(targetSide.rawValue) pane to \(url.path)")
+            },
+            transferSelected: { mode, destPath in
+                let srcPane = self.activeSelectedPane
+                guard !srcPane.isInsideArchive else {
+                    return .failure(ScriptRouterError(message: "Archives are read-only; extract via Copy (F5)."))
+                }
+                let srcURLs = srcPane.selectedURLs()
+                guard !srcURLs.isEmpty else {
+                    return .failure(ScriptRouterError(message: "No items selected in active pane."))
+                }
+                let dstURL = URL(fileURLWithPath: destPath)
+                if self.hasSameDirectoryConflict(sources: srcURLs, destination: dstURL) {
+                    return .failure(ScriptRouterError(message: "Source and destination are the same folder."))
+                }
+                self.runTransfer(
+                    mode: mode,
+                    sources: srcURLs,
+                    destination: dstURL,
+                    policy: .rename,
+                    sourcePane: srcPane,
+                    destinationPane: self.inactiveSelectedPane
+                )
+                return .success("Queued \(mode.rawValue) of \(srcURLs.count) item(s) to \(dstURL.path)")
+            },
+            deleteSelected: { permanent in
+                let pane = self.activeSelectedPane
+                guard !pane.isInsideArchive else {
+                    return .failure(ScriptRouterError(message: "Archives are read-only."))
+                }
+                let targets = pane.displayedEntries.filter { !$0.isParentNavigation && pane.selectedIDs.contains($0.id) }
+                guard !targets.isEmpty else {
+                    return .failure(ScriptRouterError(message: "No items selected in active pane."))
+                }
+                Task {
+                    if permanent {
+                        await pane.deletePermanently(targets)
+                    } else {
+                        await pane.moveToTrash(targets)
+                    }
+                    self.focusActivePaneTable()
+                }
+                return .success("\(permanent ? "Deleting" : "Trashing") \(targets.count) item(s)")
+            },
+            makeDirectory: { parentPath, name in
+                let parentURL = URL(fileURLWithPath: parentPath)
+                let newURL = parentURL.appendingPathComponent(name, isDirectory: true)
+                do {
+                    try FileManager.default.createDirectory(at: newURL, withIntermediateDirectories: false)
+                    let leftMatches = self.leftTabs.active.currentURL.standardizedFileURL.path == parentURL.standardizedFileURL.path
+                    let rightMatches = self.rightTabs.active.currentURL.standardizedFileURL.path == parentURL.standardizedFileURL.path
+                    Task {
+                        if leftMatches && !self.leftTabs.active.isInsideArchive { await self.leftTabs.active.load() }
+                        if rightMatches && !self.rightTabs.active.isInsideArchive { await self.rightTabs.active.load() }
+                    }
+                    return .success(newURL.path)
+                } catch {
+                    return .failure(ScriptRouterError(message: error.localizedDescription))
+                }
+            },
+            defaultSearchScope: {
+                self.activeSelectedPane.currentURL
+            }
+        )
     }
 
     @MainActor
@@ -743,19 +881,27 @@ struct ContentView: View {
             return IPCResponse(id: request.id, ok: true, message: "Navigating \(targetSide.rawValue) pane to \(url.path)")
 
         case "openCompare":
-            if let left = request.params["left"] {
-                Task { await leftTabs.active.navigate(to: URL(fileURLWithPath: left)) }
+            let leftURL = request.params["left"].map { URL(fileURLWithPath: $0) }
+            let rightURL = request.params["right"].map { URL(fileURLWithPath: $0) }
+            if let leftURL {
+                Task { await leftTabs.active.navigate(to: leftURL) }
             }
-            if let right = request.params["right"] {
-                Task { await rightTabs.active.navigate(to: URL(fileURLWithPath: right)) }
+            if let rightURL {
+                Task { await rightTabs.active.navigate(to: rightURL) }
             }
             NSApp.activate(ignoringOtherApps: true)
+            batchRenameURLs = nil
+            inspectingURL = nil
+            compareLeftURL = leftURL ?? leftTabs.active.currentURL
+            compareRightURL = rightURL ?? rightTabs.active.currentURL
             showCompareSheet = true
             return IPCResponse(id: request.id, ok: true, message: "Opened Compare & Sync sheet")
 
         case "openBatchRename":
             let urls = (request.paths ?? []).map { URL(fileURLWithPath: $0) }
             NSApp.activate(ignoringOtherApps: true)
+            showCompareSheet = false
+            inspectingURL = nil
             batchRenameURLs = urls.isEmpty ? activeSelectedPane.selectedURLs() : urls
             return IPCResponse(id: request.id, ok: true, message: "Opened Batch Rename sheet for human review")
 
@@ -764,6 +910,8 @@ struct ContentView: View {
                 return IPCResponse(id: request.id, ok: false, message: "Missing 'path'")
             }
             NSApp.activate(ignoringOtherApps: true)
+            showCompareSheet = false
+            batchRenameURLs = nil
             inspectingURL = URL(fileURLWithPath: path)
             return IPCResponse(id: request.id, ok: true, message: "Opened Get Info sheet")
 
@@ -785,6 +933,9 @@ struct ContentView: View {
             let policy = ConflictPolicy(rawValue: request.params["policy"] ?? "rename") ?? .rename
             let srcURLs = paths.map { URL(fileURLWithPath: $0) }
             let dstURL = URL(fileURLWithPath: destPath)
+            if hasSameDirectoryConflict(sources: srcURLs, destination: dstURL) {
+                return IPCResponse(id: request.id, ok: false, message: "Source and destination are the same folder.")
+            }
             runTransfer(
                 mode: mode,
                 sources: srcURLs,
@@ -913,6 +1064,11 @@ struct ContentView: View {
     private func toggleActivePane() {
         activePane = activePane == .left ? .right : .left
         focusActivePaneTable(ensureSelection: true)
+        if activeSelectedPane.isInsideArchive {
+            QuickLookController.shared.updateSelectionIfVisible(urls: [])
+        } else {
+            QuickLookController.shared.updateSelectionIfVisible(urls: activeSelectedPane.selectedURLs())
+        }
     }
 
     private func focusActivePaneTable(ensureSelection: Bool = false) {
@@ -962,10 +1118,17 @@ struct ContentView: View {
         let uniqueURLs = Array(Set(urls.map { $0.standardizedFileURL }))
         guard !uniqueURLs.isEmpty else { return }
 
-        progress = nil
-
         let dstPane = destinationPane == .left ? leftTabs.active : rightTabs.active
         let srcPane = destinationPane == .left ? rightTabs.active : leftTabs.active
+        if dstPane.isInsideArchive {
+            recordTransferFailure(
+                mode: mode,
+                sources: uniqueURLs,
+                destination: dstPane.archiveURL ?? dstPane.currentURL,
+                message: "Cannot copy or move directly into an archive."
+            )
+            return
+        }
         let destination = dstPane.currentURL
         if hasSameDirectoryConflict(sources: uniqueURLs, destination: destination) {
             recordTransferFailure(
@@ -992,7 +1155,14 @@ struct ContentView: View {
         )
 
         if selectedConflictPolicy == .ask && conflicts > 0 {
-            pendingTransfer = PendingTransfer(mode: mode, sources: uniqueURLs, destination: destination, conflicts: conflicts)
+            pendingTransfer = PendingTransfer(
+                mode: mode,
+                sources: uniqueURLs,
+                destination: destination,
+                conflicts: conflicts,
+                sourcePane: mode == .move ? srcPane : dstPane,
+                destinationPane: dstPane
+            )
             showConflictResolver = true
             return
         }
@@ -1135,12 +1305,6 @@ struct ContentView: View {
                 return nil
             }
 
-            // ⇧F2: open Batch Rename for active pane selection.
-            if event.keyCode == 120, mods == .shift {
-                openBatchRenameForActivePane()
-                return nil
-            }
-
             // Precedence: customized button bar slot → KeyBindingsStore → default button bar F-key.
             if ButtonBarStore.shared.isCustomizedSlot(for: event) {
                 if let buttonCmd = ButtonBarStore.shared.userCommand(for: event) {
@@ -1180,22 +1344,27 @@ struct ContentView: View {
         case .moveToOther:
             if !activeSelectedPane.selectedURLs().isEmpty { startTransfer(mode: .move) }
         case .newFolder:
+            guard !activeSelectedPane.isInsideArchive else { return }
             promptNewFolderInActivePane()
         case .rename:
+            guard !activeSelectedPane.isInsideArchive else { return }
             if let entry = activeSelectedPane.selectedEntry {
                 activeSelectedPane.startInlineRename(entry)
             }
         case .moveToTrash:
+            guard !activeSelectedPane.isInsideArchive else { return }
             let targets = activeSelectedPane.entries.filter { activeSelectedPane.selectedIDs.contains($0.id) }
             if !targets.isEmpty { promptTrashInActivePane(targets) }
         case .openSelected:
             if let entry = activeSelectedPane.selectedEntryForOpen { openEntry(entry, in: activeSelectedPane) }
         case .quickLook:
+            guard !activeSelectedPane.isInsideArchive else { return }
             let urls = activeSelectedPane.selectedURLs()
             if !urls.isEmpty {
                 QuickLookController.shared.toggle(urls: urls)
             }
         case .viewFile:
+            guard !activeSelectedPane.isInsideArchive else { return }
             if let entry = activeSelectedPane.selectedEntry, !entry.isDirectory {
                 viewingEntry = entry
             }
@@ -1207,6 +1376,9 @@ struct ContentView: View {
     private func openEntry(_ entry: FileEntry, in pane: PaneViewModel) {
         if entry.isParentNavigation {
             Task { await pane.goUp() }
+            return
+        }
+        if pane.isInsideArchive {
             return
         }
         if entry.isDirectory {
@@ -1332,6 +1504,10 @@ struct ContentView: View {
     }
 
     private func promptNewFolderInActivePane() {
+        guard !activeSelectedPane.isInsideArchive else {
+            activeSelectedPane.errorMessage = "Archives are read-only."
+            return
+        }
         let alert = NSAlert()
         alert.messageText = String(localized: "New Folder")
         alert.informativeText = String(localized: "Enter a name for the new folder:")
@@ -1342,6 +1518,7 @@ struct ContentView: View {
         field.stringValue = "untitled folder"
         field.selectText(nil)
         alert.accessoryView = field
+        alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue
         let pane = activeSelectedPane
@@ -1397,6 +1574,32 @@ private struct PendingTransfer: Identifiable {
     let sources: [URL]
     let destination: URL
     let conflicts: Int
+    let sourcePane: PaneViewModel
+    let destinationPane: PaneViewModel
+}
+
+private struct OperationsFooterView: View {
+    @ObservedObject var queue: OperationsQueue
+    @Binding var isExpanded: Bool
+    let showOperationLog: Bool
+
+    var body: some View {
+        if !queue.isEmpty && (showOperationLog || queue.hasRunning || queue.hasFailures || queue.hasOutput) {
+            Divider()
+            CompactOperationStrip(queue: queue, isExpanded: $isExpanded)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color(NSColor.windowBackgroundColor))
+            if isExpanded {
+                Divider()
+                OperationsDrawer(queue: queue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(NSColor.windowBackgroundColor))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
 }
 
 final class WeakWindowBox {
