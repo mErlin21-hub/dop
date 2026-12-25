@@ -73,11 +73,25 @@ package enum MatchCondition: Codable, Hashable, Sendable {
             let rangeContainer = try container.nestedContainer(keyedBy: RangeKeys.self, forKey: .sizeRange)
             let lower = try rangeContainer.decode(Int64.self, forKey: .lower)
             let upper = try rangeContainer.decode(Int64.self, forKey: .upper)
+            guard lower <= upper else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .sizeRange,
+                    in: container,
+                    debugDescription: "sizeRange lower bound (\(lower)) exceeds upper bound (\(upper))"
+                )
+            }
             self = .sizeRange(lower...upper)
         } else if container.contains(.dateRange) {
             let rangeContainer = try container.nestedContainer(keyedBy: RangeKeys.self, forKey: .dateRange)
             let lower = try rangeContainer.decode(Date.self, forKey: .lower)
             let upper = try rangeContainer.decode(Date.self, forKey: .upper)
+            guard lower <= upper else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .dateRange,
+                    in: container,
+                    debugDescription: "dateRange lower bound exceeds upper bound"
+                )
+            }
             self = .dateRange(lower...upper)
         } else if let ext = try container.decodeIfPresent(String.self, forKey: .hasExtension) {
             self = .hasExtension(ext)

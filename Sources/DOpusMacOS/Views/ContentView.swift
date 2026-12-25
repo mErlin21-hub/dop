@@ -19,9 +19,6 @@ struct ContentView: View {
     @AppStorage("settings.showFavorites") private var showFavorites: Bool = true
 
     @State private var progress: CopyProgress?   // kept for conflict resolver internal use
-    @State private var copyTask: Task<Void, Never>?
-    @State private var operationError: String?
-    @State private var operationLog: [String] = []
     @StateObject private var opsQueue = OperationsQueue()
     @State private var drawerExpanded = false
     @StateObject private var systemStats = SystemStatsViewModel()
@@ -34,8 +31,15 @@ struct ContentView: View {
     @State private var showConflictResolver = false
     @State private var pendingTransfer: PendingTransfer?
     @State private var activePane: PaneSide = .left
+    @State private var showNetworkBrowser = false
+    @State private var tableFocusToken: Int = 0
     @State private var keyMonitor: Any?
     @State private var mouseMonitor: Any?
+    @State private var hostWindowBox = WeakWindowBox()
+    @State private var leftPaneBox = WeakViewBox()
+    @State private var rightPaneBox = WeakViewBox()
+    @State private var leftTableBox = WeakViewBox()
+    @State private var rightTableBox = WeakViewBox()
 
     @AppStorage("settings.showOperationLog") private var showOperationLog = true
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
@@ -56,9 +60,12 @@ struct ContentView: View {
                 if showFavorites {
                     FavoritesSidebarView(
                         onNavigate: { path in
-                            Task { await activeSelectedPane.navigate(to: URL(fileURLWithPath: path)) }
+                            Task {
+                                await activeSelectedPane.navigate(to: URL(fileURLWithPath: path))
+                                focusActivePaneTable()
+                            }
                         },
-                        activePath: activeSelectedPane.pathText
+                        activePath: activeFavoritePath
                     )
                     Divider()
                 }
@@ -80,7 +87,7 @@ struct ContentView: View {
                 .padding(.vertical, 6)
                 .background(Color(NSColor.windowBackgroundColor))
 
-            if !opsQueue.isEmpty {
+            if !opsQueue.isEmpty && (showOperationLog || opsQueue.hasRunning) {
                 Divider()
                 CompactOperationStrip(queue: opsQueue, isExpanded: $drawerExpanded)
                     .padding(.horizontal, 10)
@@ -100,8 +107,16 @@ struct ContentView: View {
                 Divider()
                 HStack(spacing: 10) {
                     DriveStripView(
-                        onNavigate: { url in Task { await activeSelectedPane.navigate(to: url) } },
-                        onParent:   { activeSelectedPane.dispatch(.navigateUp) }
+                        onNavigate: { url in
+                            Task {
+                                await activeSelectedPane.navigate(to: url)
+                                focusActivePaneTable()
+                            }
+                        },
+                        onParent: {
+                            activeSelectedPane.dispatch(.navigateUp)
+                            focusActivePaneTable()
+                        }
                     )
                     Spacer(minLength: 12)
                     HStack(spacing: 4) {
@@ -140,15 +155,28 @@ struct ContentView: View {
             }
             await leftTabs.active.load()
             await rightTabs.active.load()
-            systemStats.start()
+            focusActivePaneTable(ensureSelection: true)
+            if showSystemStatusFooter {
+                systemStats.start()
+            }
 #if DEBUG
             if DebugRuntime.enabled {
                 await configureDebugBridge()
             }
 #endif
         }
+        .onChange(of: showSystemStatusFooter) { _, enabled in
+            if enabled {
+                systemStats.start()
+            } else {
+                systemStats.stop()
+            }
+        }
+        .background(HostWindowAnchor(windowBox: hostWindowBox, viewBox: nil))
         .onDisappear {
             removeKeyMonitor()
+            leftTabs.cleanupAll()
+            rightTabs.cleanupAll()
             systemStats.stop()
 #if DEBUG
             Task { await DebugBridgeServer.shared.stop() }
@@ -164,6 +192,9 @@ struct ContentView: View {
             let target = pane == "right" ? rightTabs : leftTabs
             activePane = pane == "right" ? .right : .left
             Task { await target.active.navigate(to: url) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dopusOpenNetworkBrowser)) { _ in
+            showNetworkBrowser = true
         }
         .onChange(of: opsQueue.isEmpty) { _, isEmpty in
             if isEmpty { drawerExpanded = false }
@@ -207,6 +238,26 @@ struct ContentView: View {
             }
             ToolbarItemGroup(placement: .automatic) {
                 Button {
+                    showNetworkBrowser.toggle()
+                } label: {
+                    Image(systemName: "network")
+                }
+                .help("Browse Network (⌘K)")
+                .popover(isPresented: $showNetworkBrowser, arrowEdge: .bottom) {
+                    NetworkBrowserView(
+                        onNavigate: { url in
+                            Task {
+                                await activeSelectedPane.navigate(to: url)
+                                focusActivePaneTable()
+                            }
+                        },
+                        onDismiss: {
+                            showNetworkBrowser = false
+                        }
+                    )
+                }
+
+                Button {
                     toggleActivePane()
                 } label: {
                     Image(systemName: "arrow.left.arrow.right")
@@ -237,7 +288,14 @@ struct ContentView: View {
             Rectangle()
                 .fill(isActive ? Color.accentColor : Color.clear)
                 .frame(height: 2)
-            TabBarView(tabs: tabs, isPaneActive: isActive)
+            TabBarView(
+                tabs: tabs,
+                isPaneActive: isActive,
+                onActivate: {
+                    activePane = side
+                    focusActivePaneTable()
+                }
+            )
             Divider()
             FileListPaneView(
                 title: "",
@@ -245,10 +303,28 @@ struct ContentView: View {
                 isActive: isActive,
                 onActivate: { activePane = side },
                 onDropProviders: { providers in handleDrop(providers: providers, to: side) },
-                onOpenEntry: { entry in openEntry(entry, in: tabs.active) }
+                onOpenEntry: { entry in openEntry(entry, in: tabs.active) },
+                onExtractToOtherPane: { archiveURL, entries in
+                    let targetPane = side == .left ? rightTabs.active : leftTabs.active
+                    if targetPane.isInsideArchive {
+                        let dst = targetPane.archiveURL?.deletingLastPathComponent() ?? targetPane.currentURL
+                        runArchiveExtraction(archiveURL: archiveURL, entries: entries, destination: dst, destinationPane: targetPane)
+                    } else {
+                        runArchiveExtraction(archiveURL: archiveURL, entries: entries, destination: targetPane.currentURL, destinationPane: targetPane)
+                    }
+                },
+                onExtractHere: { archiveURL, entries in
+                    let parent = archiveURL.deletingLastPathComponent()
+                    let pane = tabs.active
+                    runArchiveExtraction(archiveURL: archiveURL, entries: entries, destination: parent, destinationPane: pane.isInsideArchive ? nil : pane)
+                },
+                focusToken: tableFocusToken,
+                onRequestTableFocus: { focusActivePaneTable() },
+                tableViewBox: side == .left ? leftTableBox : rightTableBox
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(HostWindowAnchor(windowBox: nil, viewBox: side == .left ? leftPaneBox : rightPaneBox))
         .background(Color(NSColor.controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
@@ -268,15 +344,57 @@ struct ContentView: View {
 
     @MainActor
     private func executeTransfer(mode: TransferMode) async {
-        operationError = nil
         progress = nil
-        operationLog.removeAll(keepingCapacity: true)
 
         let (sourcePane, destinationPane) = directionalPanes()
+
+        if destinationPane.isInsideArchive {
+            let sources = sourcePane.selectedURLs()
+            guard !sources.isEmpty else { return }
+            recordTransferFailure(
+                mode: mode,
+                sources: sources,
+                destination: destinationPane.archiveURL ?? destinationPane.currentURL,
+                message: "Cannot copy or move directly into an archive."
+            )
+            return
+        }
+
+        if sourcePane.isInsideArchive, let archiveURL = sourcePane.archiveURL {
+            if mode == .move {
+                recordTransferFailure(
+                    mode: .move,
+                    sources: sourcePane.selectedURLs(),
+                    destination: destinationPane.currentURL,
+                    message: "Archives are read-only. Use Copy (F5) to extract."
+                )
+                return
+            }
+            let selected = sourcePane.selectedArchiveEntries()
+            guard !selected.isEmpty else { return }
+            runArchiveExtraction(
+                archiveURL: archiveURL,
+                entries: selected,
+                destination: destinationPane.currentURL,
+                destinationPane: destinationPane
+            )
+            return
+        }
+
         let sources = sourcePane.selectedURLs()
         guard !sources.isEmpty else { return }
 
         let destination = destinationPane.currentURL
+        if hasSameDirectoryConflict(sources: sources, destination: destination) {
+            recordTransferFailure(
+                mode: mode,
+                sources: sources,
+                destination: destination,
+                message: "Source and destination are the same folder. Choose a different destination pane."
+            )
+            return
+        }
+
         let conflictURLs = await fileSystem.conflicts(sources, in: destination)
         let conflicts = conflictURLs.count
 
@@ -298,12 +416,91 @@ struct ContentView: View {
             return
         }
 
-        runTransfer(mode: mode, sources: sources, destination: destination, policy: selectedConflictPolicy)
+        runTransfer(
+            mode: mode,
+            sources: sources,
+            destination: destination,
+            policy: selectedConflictPolicy,
+            sourcePane: sourcePane,
+            destinationPane: destinationPane
+        )
     }
 
-    private func runTransfer(mode: TransferMode, sources: [URL], destination: URL, policy: ConflictPolicy) {
+    private func hasSameDirectoryConflict(sources: [URL], destination: URL) -> Bool {
+        let dstCanonical = destination.resolvingSymlinksInPath().standardizedFileURL.path
+        return sources.contains { src in
+            src.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == dstCanonical
+        }
+    }
+
+    private func runArchiveExtraction(
+        archiveURL: URL,
+        entries: [ArchiveEntry],
+        destination: URL,
+        destinationPane: PaneViewModel?
+    ) {
+        let itemLabel = entries.isEmpty
+            ? archiveURL.lastPathComponent
+            : (entries.count == 1 ? entries[0].name : "\(entries.count) items from \(archiveURL.lastPathComponent)")
+        var op = FileOperation(kind: .copy, description: "Extract \(itemLabel) → \(destination.lastPathComponent)")
+        op.state = .running
+        op.totalItems = max(1, entries.count)
+        op.progress = nil
+        op.startedAt = Date()
+        opsQueue.add(op)
+        let opID = op.id
+
+        let sourcePane = activeSelectedPane
+        let task = Task {
+            do {
+                try await sourcePane.extractArchive(from: archiveURL, entries: entries, to: destination)
+                if let destinationPane, !destinationPane.isInsideArchive {
+                    await destinationPane.load()
+                }
+                opsQueue.update(id: opID) {
+                    $0.progress = 1.0
+                    $0.completedItems = $0.totalItems
+                    $0.state = .completed
+                    $0.completedAt = Date()
+                }
+                await DebugEventLogger.shared.log(category: "archive", action: "extract-completed", payload: ["archive": archiveURL.lastPathComponent])
+            } catch is CancellationError {
+                opsQueue.update(id: opID) {
+                    $0.state = .cancelled
+                    $0.completedAt = Date()
+                }
+            } catch {
+                opsQueue.update(id: opID) {
+                    $0.state = .failed(error.localizedDescription)
+                    $0.completedAt = Date()
+                }
+                await DebugEventLogger.shared.log(category: "archive", action: "extract-failed", payload: ["error": error.localizedDescription])
+            }
+        }
+        opsQueue.register(id: opID, task: task)
+    }
+
+    private func recordTransferFailure(mode: TransferMode, sources: [URL], destination: URL, message: String) {
+        let srcPath = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
+        var op = FileOperation(kind: mode == .copy ? .copy : .move, description: "\(srcPath) → \(destination.lastPathComponent)")
+        op.state = .failed(message)
+        op.completedAt = Date()
+        opsQueue.add(op)
+    }
+
+    private func runTransfer(
+        mode: TransferMode,
+        sources: [URL],
+        destination: URL,
+        policy: ConflictPolicy,
+        sourcePane: PaneViewModel? = nil,
+        destinationPane: PaneViewModel? = nil
+    ) {
         showConflictResolver = false
         pendingTransfer = nil
+
+        let capturedSource = sourcePane ?? activeSelectedPane
+        let capturedDestination = destinationPane ?? inactiveSelectedPane
 
         let srcPath = sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) items"
         let desc = "\(srcPath) → \(destination.lastPathComponent)"
@@ -333,17 +530,28 @@ struct ContentView: View {
                         $0.currentItem = update.currentName
                         $0.completedItems = update.completedItems
                         $0.totalItems = update.totalItems
+                        $0.completedBytes = update.completedBytes
+                        $0.totalBytes = update.totalBytes
                     }
                     await DebugEventLogger.shared.log(
                         category: mode.rawValue, action: "progress",
                         payload: ["file": update.currentName,
                                   "completed": String(update.completedItems),
-                                  "total": String(update.totalItems)]
+                                  "total": String(update.totalItems),
+                                  "bytes": String(update.completedBytes)]
                     )
                 }
-                await leftTabs.active.load()
-                await rightTabs.active.load()
-                opsQueue.update(id: opID) { $0.state = .completed; $0.completedAt = Date() }
+                if !capturedSource.isInsideArchive {
+                    await capturedSource.load()
+                }
+                if capturedDestination !== capturedSource && !capturedDestination.isInsideArchive {
+                    await capturedDestination.load()
+                }
+                opsQueue.update(id: opID) {
+                    $0.progress = 1.0
+                    $0.state = .completed
+                    $0.completedAt = Date()
+                }
                 await DebugEventLogger.shared.log(category: mode.rawValue, action: "completed")
             } catch is CancellationError {
                 opsQueue.update(id: opID) { $0.state = .cancelled; $0.completedAt = Date() }
@@ -356,9 +564,7 @@ struct ContentView: View {
                 )
             }
             progress = nil
-            copyTask = nil
         }
-        copyTask = task
         opsQueue.register(id: opID, task: task)
     }
 
@@ -407,7 +613,9 @@ struct ContentView: View {
                     return "ok: move started"
 
                 case "cancelCopy":
-                    self.copyTask?.cancel()
+                    if let running = self.opsQueue.firstRunning {
+                        self.opsQueue.cancel(id: running.id)
+                    }
                     return "ok: cancel requested"
 
                 case "setConflictPolicy":
@@ -459,12 +667,29 @@ struct ContentView: View {
         activePane == .left ? leftTabs : rightTabs
     }
 
+    private var activeFavoritePath: String {
+        if activeSelectedPane.isInsideArchive {
+            return activeSelectedPane.archiveURL?.deletingLastPathComponent().path ?? activeSelectedPane.currentURL.path
+        }
+        return activeSelectedPane.currentURL.path
+    }
+
     private func directionalPanes() -> (PaneViewModel, PaneViewModel) {
         (activeSelectedPane, inactiveSelectedPane)
     }
 
     private func toggleActivePane() {
         activePane = activePane == .left ? .right : .left
+        focusActivePaneTable(ensureSelection: true)
+    }
+
+    private func focusActivePaneTable(ensureSelection: Bool = false) {
+        if ensureSelection,
+           activeSelectedPane.selectedIDs.isEmpty,
+           let first = activeSelectedPane.displayedEntries.first {
+            activeSelectedPane.selectedIDs = [first.id]
+        }
+        tableFocusToken += 1
     }
 
     private func handleDrop(providers: [NSItemProvider], to destinationPane: PaneSide) -> Bool {
@@ -506,7 +731,18 @@ struct ContentView: View {
 
         progress = nil
 
-        let destination = destinationPane == .left ? leftTabs.active.currentURL : rightTabs.active.currentURL
+        let dstPane = destinationPane == .left ? leftTabs.active : rightTabs.active
+        let destination = dstPane.currentURL
+        if hasSameDirectoryConflict(sources: uniqueURLs, destination: destination) {
+            recordTransferFailure(
+                mode: .copy,
+                sources: uniqueURLs,
+                destination: destination,
+                message: "Source and destination are the same folder. Choose a different destination pane."
+            )
+            return
+        }
+
         let conflictURLs = await fileSystem.conflicts(uniqueURLs, in: destination)
         let conflicts = conflictURLs.count
 
@@ -527,19 +763,74 @@ struct ContentView: View {
             return
         }
 
-        runTransfer(mode: .copy, sources: uniqueURLs, destination: destination, policy: selectedConflictPolicy)
+        runTransfer(
+            mode: .copy,
+            sources: uniqueURLs,
+            destination: destination,
+            policy: selectedConflictPolicy,
+            destinationPane: dstPane
+        )
     }
 
     private func installKeyMonitorIfNeeded() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                // Double-click opens the selected item. Return `event` so Table updates
-                // its selection first; defer so selectedIDs reflects the clicked row.
-                if event.clickCount == 2 {
-                    let pane = activeSelectedPane
-                    DispatchQueue.main.async {
-                        if let entry = pane.selectedEntryForOpen {
-                            openEntry(entry, in: pane)
+                guard let hostWindow = hostWindowBox.window,
+                      event.window === hostWindow,
+                      hostWindow.attachedSheet == nil,
+                      NSApp.modalWindow == nil else {
+                    return event
+                }
+
+                // Activate whichever pane card received the click (even on empty area, headers, or already-selected rows).
+                let loc = event.locationInWindow
+                var clickedSide: PaneSide?
+                if let lv = leftPaneBox.view, lv.convert(lv.bounds, to: nil).contains(loc) {
+                    clickedSide = .left
+                } else if let rv = rightPaneBox.view, rv.convert(rv.bounds, to: nil).contains(loc) {
+                    clickedSide = .right
+                }
+                if let clickedSide, activePane != clickedSide {
+                    activePane = clickedSide
+                }
+
+                // Double-click opens the selected item only inside one of THIS window's file-list tables.
+                if event.clickCount == 2,
+                   !isTextInputFocused(),
+                   let contentView = hostWindow.contentView {
+                    let point = contentView.convert(loc, from: nil)
+                    var hit = contentView.hitTest(point)
+                    var hitTable: NSTableView?
+                    while let view = hit {
+                        if let table = view as? NSTableView {
+                            hitTable = table
+                            break
+                        }
+                        hit = view.superview
+                    }
+
+                    if let table = hitTable {
+                        let tableSide: PaneSide?
+                        if table === leftTableBox.view {
+                            tableSide = .left
+                        } else if table === rightTableBox.view {
+                            tableSide = .right
+                        } else {
+                            tableSide = nil
+                        }
+
+                        if let tableSide {
+                            let tablePoint = table.convert(loc, from: nil)
+                            if table.row(at: tablePoint) >= 0 {
+                                let pane = tableSide == .left ? leftTabs.active : rightTabs.active
+                                if pane.renamingID == nil {
+                                    DispatchQueue.main.async {
+                                        if let entry = pane.selectedEntryForOpen {
+                                            openEntry(entry, in: pane)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -548,44 +839,75 @@ struct ContentView: View {
         }
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if isTextInputFocused() { return event }
-
-            // ⌘T: new tab in active pane
-            if event.keyCode == 17,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
-                activeTabs.newTab()
-                return nil
+            guard let hostWindow = hostWindowBox.window,
+                  event.window === hostWindow,
+                  hostWindow.attachedSheet == nil,
+                  NSApp.modalWindow == nil else {
+                return event
             }
 
-            // ⌘W: close tab (if multi-tab), else let system close window
-            if event.keyCode == 13,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            let mods = event.modifierFlags
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting([.function, .numericPad, .capsLock])
+
+            // ⌘W: close tab (if multi-tab) even if a text field has focus, else let system close window.
+            if event.keyCode == 13, mods == .command {
                 if activeTabs.tabs.count > 1 {
                     activeTabs.closeTab(at: activeTabs.activeTabIndex)
+                    focusActivePaneTable()
                     return nil
                 }
                 return event
             }
 
+            if isTextInputFocused() { return event }
+
+            // Esc: cancel the first running transfer when not renaming inline.
+            if event.keyCode == 53, mods.isEmpty, activeSelectedPane.renamingID == nil {
+                if let running = opsQueue.firstRunning {
+                    opsQueue.cancel(id: running.id)
+                    return nil
+                }
+            }
+
+            // ⌘T: new tab in active pane
+            if event.keyCode == 17, mods == .command {
+                activeTabs.newTab()
+                focusActivePaneTable()
+                return nil
+            }
+
             // ⌘1–9: switch tabs
-            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-               let char = event.characters, char.count == 1,
+            if mods == .command,
+               let char = event.charactersIgnoringModifiers, char.count == 1,
                let digit = char.first?.wholeNumberValue, (1...9).contains(digit) {
                 activeTabs.switchToTab(digit - 1)
+                focusActivePaneTable()
                 return nil
             }
 
             // Tab (no modifier): toggle active pane — hardcoded, not in the command store.
-            if event.keyCode == 48,
-               event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            if event.keyCode == 48, mods.isEmpty {
                 toggleActivePane()
                 return nil
             }
 
-            // Dispatch everything else through the customisable command store.
-            guard let cmd = KeyBindingsStore.shared.command(for: event) else { return event }
-            handleCommand(.pane(cmd))
-            return nil
+            // Precedence: customized button bar slot → KeyBindingsStore → default button bar F-key.
+            if ButtonBarStore.shared.isCustomizedSlot(for: event) {
+                if let buttonCmd = ButtonBarStore.shared.userCommand(for: event) {
+                    handleCommand(buttonCmd)
+                }
+                return nil
+            }
+            if let cmd = KeyBindingsStore.shared.command(for: event) {
+                handleCommand(.pane(cmd))
+                return nil
+            }
+            if let buttonCmd = ButtonBarStore.shared.userCommand(for: event) {
+                handleCommand(buttonCmd)
+                return nil
+            }
+            return event
         }
     }
 
@@ -615,7 +937,8 @@ struct ContentView: View {
                 activeSelectedPane.startInlineRename(entry)
             }
         case .moveToTrash:
-            if let entry = activeSelectedPane.selectedEntry { promptTrashInActivePane(entry) }
+            let targets = activeSelectedPane.entries.filter { activeSelectedPane.selectedIDs.contains($0.id) }
+            if !targets.isEmpty { promptTrashInActivePane(targets) }
         case .openSelected:
             if let entry = activeSelectedPane.selectedEntryForOpen { openEntry(entry, in: activeSelectedPane) }
         default:
@@ -698,6 +1021,11 @@ struct ContentView: View {
                     operation.output = result.output
                     operation.completedAt = result.completedAt ?? Date()
                 }
+            } catch is CancellationError {
+                opsQueue.update(id: operationID) { operation in
+                    operation.state = .cancelled
+                    operation.completedAt = Date()
+                }
             } catch {
                 Logger.operations.error("shell command failed: \(error.localizedDescription)")
                 opsQueue.update(id: operationID) { operation in
@@ -713,11 +1041,11 @@ struct ContentView: View {
 
     private func promptNewFolderInActivePane() {
         let alert = NSAlert()
-        alert.messageText = "New Folder"
-        alert.informativeText = "Enter a name for the new folder:"
+        alert.messageText = String(localized: "New Folder")
+        alert.informativeText = String(localized: "Enter a name for the new folder:")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Create"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = "untitled folder"
         field.selectText(nil)
@@ -725,37 +1053,32 @@ struct ContentView: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue
         let pane = activeSelectedPane
-        Task { await pane.createNewFolder(name: name) }
+        Task {
+            await pane.createNewFolder(name: name)
+            focusActivePaneTable()
+        }
     }
 
-    private func promptRenameInActivePane(_ entry: FileEntry) {
-        let alert = NSAlert()
-        alert.messageText = "Rename \"\(entry.name)\""
-        alert.informativeText = "Enter a new name:"
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.stringValue = entry.name
-        alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let newName = field.stringValue
-        let pane = activeSelectedPane
-        Task { await pane.rename(entry, to: newName) }
-    }
-
-    private func promptTrashInActivePane(_ entry: FileEntry) {
+    private func promptTrashInActivePane(_ entries: [FileEntry]) {
+        guard !entries.isEmpty else { return }
         if confirmMoveToTrash {
             let alert = NSAlert()
-            alert.messageText = "Move \"\(entry.name)\" to Trash?"
-            alert.informativeText = "You can restore it later from Trash."
+            if entries.count == 1, let single = entries.first {
+                alert.messageText = String(localized: "Move \"\(single.name)\" to Trash?")
+            } else {
+                alert.messageText = String(localized: "Move \(entries.count) items to Trash?")
+            }
+            alert.informativeText = String(localized: "You can restore them later from Trash.")
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "Move to Trash")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Move to Trash"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         let pane = activeSelectedPane
-        Task { await pane.moveToTrash(entry) }
+        Task {
+            await pane.moveToTrash(entries)
+            focusActivePaneTable()
+        }
     }
 
     private func removeKeyMonitor() {
@@ -782,4 +1105,36 @@ private struct PendingTransfer: Identifiable {
     let sources: [URL]
     let destination: URL
     let conflicts: Int
+}
+
+final class WeakWindowBox {
+    weak var window: NSWindow?
+}
+
+final class WeakViewBox {
+    weak var view: NSView?
+}
+
+struct HostWindowAnchor: NSViewRepresentable {
+    let windowBox: WeakWindowBox?
+    let viewBox: WeakViewBox?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        viewBox?.view = nsView
+        if let window = nsView.window {
+            windowBox?.window = window
+        } else {
+            DispatchQueue.main.async {
+                if let window = nsView.window {
+                    windowBox?.window = window
+                }
+            }
+        }
+    }
 }

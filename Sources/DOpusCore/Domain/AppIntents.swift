@@ -85,9 +85,9 @@ struct CopyFilesIntent: AppIntent {
     var destinationPath: String
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        let sources = sourcePaths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         guard !sources.isEmpty else { throw IntentError.noSources }
-        let destination = URL(fileURLWithPath: destinationPath)
+        let destination = URL(fileURLWithPath: (destinationPath as NSString).expandingTildeInPath)
 
         let fileSystem = FileSystemActor()
         do {
@@ -114,9 +114,9 @@ struct MoveFilesIntent: AppIntent {
     var destinationPath: String
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        let sources = sourcePaths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         guard !sources.isEmpty else { throw IntentError.noSources }
-        let destination = URL(fileURLWithPath: destinationPath)
+        let destination = URL(fileURLWithPath: (destinationPath as NSString).expandingTildeInPath)
 
         let fileSystem = FileSystemActor()
         do {
@@ -140,7 +140,7 @@ struct DeleteFilesIntent: AppIntent {
     var paths: [String]
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let urls = paths.map { URL(fileURLWithPath: $0) }
+        let urls = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         guard !urls.isEmpty else { throw IntentError.noSources }
 
         let fileSystem = FileSystemActor()
@@ -171,7 +171,7 @@ struct NavigateIntent: AppIntent {
     var pane: PaneChoice
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let url = URL(fileURLWithPath: path)
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
             throw IntentError.invalidDestination(path)
@@ -248,9 +248,9 @@ struct CreateArchiveIntent: AppIntent {
     var destination: String
 
     nonisolated func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let sources = sourcePaths.map { URL(fileURLWithPath: $0) }
+        let sources = sourcePaths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         guard !sources.isEmpty else { throw IntentError.noSources }
-        let destinationURL = URL(fileURLWithPath: destination)
+        let destinationURL = URL(fileURLWithPath: (destination as NSString).expandingTildeInPath)
 
         let archive = ArchiveActor()
         do {

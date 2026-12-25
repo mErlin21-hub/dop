@@ -8,16 +8,23 @@ package final class CoreFileTypeRulesStore: ObservableObject {
 
     private let userDefaults: UserDefaults
     private let udKey = "settings.fileTypeRules"
+    nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     package init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         load()
-        NotificationCenter.default.addObserver(
+        cloudObserver = NotificationCenter.default.addObserver(
             forName: .dopusCloudSettingsDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.load() }
+        }
+    }
+
+    deinit {
+        if let obs = cloudObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -82,7 +89,8 @@ package final class CoreFileTypeRulesStore: ObservableObject {
             .filter { !source.contains($0.offset) }
             .map { $0.element }
         let adjustedDest = destination - source.filter { $0 < destination }.count
-        result.insert(contentsOf: moving, at: min(adjustedDest, result.count))
+        let clampedDest = max(0, min(adjustedDest, result.count))
+        result.insert(contentsOf: moving, at: clampedDest)
 
         for index in result.indices {
             result[index].priority = (result.count - 1) - index

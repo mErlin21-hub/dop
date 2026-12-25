@@ -63,7 +63,8 @@ struct FavoritesSidebarView: View {
                     }
                     .onMove { store.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { idxs in
-                        idxs.forEach { store.remove(id: store.favorites[$0].id) }
+                        let ids = idxs.map { store.favorites[$0].id }
+                        ids.forEach { store.remove(id: $0) }
                     }
                 }
                 .listStyle(.plain)

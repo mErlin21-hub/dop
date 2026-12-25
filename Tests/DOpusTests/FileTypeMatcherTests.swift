@@ -162,4 +162,48 @@ final class FileTypeMatcherTests: XCTestCase {
         XCTAssertEqual(loaded.fileTypeRules.count, 1)
         XCTAssertEqual(loaded.fileTypeRules.first?.name, "Markdown")
     }
+
+    func testEmptyConditionsNeverMatch() {
+        let rule = FileTypeRule(name: "Empty", conditions: [], action: .quickLook)
+        let matcher = FileTypeMatcher(rules: [rule])
+        XCTAssertNil(matcher.findMatchingRule(for: makeEntry(name: "anything.txt")))
+    }
+
+    func testUnknownUTTypeDoesNotMatchFallbackData() {
+        let rule = FileTypeRule(
+            name: "Bogus UTI",
+            conditions: [.contentType("com.example.definitely-not-a-real-uti")],
+            action: .quickLook
+        )
+        let matcher = FileTypeMatcher(rules: [rule])
+        XCTAssertNil(matcher.findMatchingRule(for: makeEntry(name: "file.bin", contentType: .data)))
+    }
+
+    func testLeadingDotExtensionMatches() {
+        let rule = FileTypeRule(
+            name: "PDF",
+            conditions: [.hasExtension(".pdf")],
+            action: .quickLook
+        )
+        let matcher = FileTypeMatcher(rules: [rule])
+        XCTAssertNotNil(matcher.findMatchingRule(for: makeEntry(name: "doc.pdf")))
+    }
+
+    func testIterativeGlobHandlesPathologicalPatternQuickly() {
+        let rule = FileTypeRule(
+            name: "Glob",
+            conditions: [.filenameGlob("*a*a*a*a*a*a*b")],
+            action: .quickLook
+        )
+        let matcher = FileTypeMatcher(rules: [rule])
+        let input = String(repeating: "a", count: 40) + "c"
+        XCTAssertNil(matcher.findMatchingRule(for: makeEntry(name: input)))
+    }
+
+    func testInvertedSizeRangeDecodingThrows() {
+        let json = """
+        { "sizeRange": { "lower": 500, "upper": 100 } }
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try JSONDecoder().decode(MatchCondition.self, from: json))
+    }
 }

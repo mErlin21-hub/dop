@@ -6,7 +6,7 @@ extension KeyBinding {
     /// Strips .function and .numericPad so bare F-keys and arrow keys
     /// record with 0 modifiers and match consistently.
     init(event: NSEvent) {
-        let stripped: NSEvent.ModifierFlags = [.function, .numericPad]
+        let stripped: NSEvent.ModifierFlags = [.function, .numericPad, .capsLock]
         let mods = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .subtracting(stripped)
@@ -16,11 +16,13 @@ extension KeyBinding {
 
     /// Returns true when the binding matches the given key-down event.
     func matches(_ event: NSEvent) -> Bool {
-        let stripped: NSEvent.ModifierFlags = [.function, .numericPad]
+        let stripped: NSEvent.ModifierFlags = [.function, .numericPad, .capsLock]
         let eventMods = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .subtracting(stripped)
         let storedMods = NSEvent.ModifierFlags(rawValue: modifiers)
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting(stripped)
         return event.keyCode == keyCode && eventMods == storedMods
     }
 

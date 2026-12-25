@@ -13,11 +13,52 @@ final class KeyBindingsStore: ObservableObject {
 
     /// nil value means "no binding set" for that command.
     @Published private(set) var bindings: [PaneCommand: KeyBinding]
+    nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     // MARK: - Init
 
     init() {
         bindings = Self.loadOrDefaults(storageKey: "settings.keyBindings")
+        cloudObserver = NotificationCenter.default.addObserver(
+            forName: .dopusCloudSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.bindings = Self.loadOrDefaults(storageKey: self.storageKey)
+            }
+        }
+    }
+
+    deinit {
+        if let obs = cloudObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    // MARK: - Reserved shortcuts
+
+    static func isReserved(_ binding: KeyBinding) -> Bool {
+        let stripped: NSEvent.ModifierFlags = [.function, .numericPad, .capsLock]
+        let mods = NSEvent.ModifierFlags(rawValue: binding.modifiers)
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting(stripped)
+        // Bare Tab is reserved for switching active pane.
+        if binding.keyCode == 48 && mods.isEmpty { return true }
+        // ⌘T (new tab), ⌘W (close tab), ⌘1–9 (switch tabs).
+        if mods == .command {
+            let reservedCommandKeyCodes: Set<UInt16> = [
+                17, // T
+                13, // W
+                40, // K (Browse Network)
+                18, 19, 20, 21, 23, 22, 26, 28, 25 // 1–9
+            ]
+            if reservedCommandKeyCodes.contains(binding.keyCode) {
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: - Lookup
@@ -34,8 +75,11 @@ final class KeyBindingsStore: ObservableObject {
 
     /// Assign (or clear with nil) a binding for a command.
     /// Clears any other command that currently uses the same binding.
-    func setBinding(_ binding: KeyBinding?, for command: PaneCommand) {
+    /// Returns false if the binding is reserved by the app.
+    @discardableResult
+    func setBinding(_ binding: KeyBinding?, for command: PaneCommand) -> Bool {
         if let binding {
+            guard !Self.isReserved(binding) else { return false }
             for cmd in PaneCommand.allCases where cmd != command {
                 if bindings[cmd] == binding { bindings.removeValue(forKey: cmd) }
             }
@@ -44,13 +88,13 @@ final class KeyBindingsStore: ObservableObject {
             bindings.removeValue(forKey: command)
         }
         save()
+        return true
     }
 
     /// Reset all commands to their shipping defaults.
     func resetToDefaults() {
         bindings = Self.buildDefaults()
         UserDefaults.standard.removeObject(forKey: storageKey)
-        objectWillChange.send()
     }
 
     // MARK: - Persistence

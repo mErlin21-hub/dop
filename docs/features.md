@@ -1,5 +1,15 @@
 # Built Features (Current)
 
+## Reliability, Archives, Search & Localization (0.7.0)
+
+- **Streaming Byte-Level Transfers**: `FileSystemActor` performs 1 MB chunked streaming copies off the actor executor with `copyfile` metadata preservation, atomic overwrite staging, symlink & `EXDEV` cross-volume move handling, `Esc` cancellation, and live `MB / MB` + `%` progress in `CompactOperationStrip` and `OperationsDrawer`.
+- **Pane, Tab & Keyboard Fixes**: Reactive `TabbedPane` child change forwarding (live tab titles & bookmark paths), proper `closeTab`/`newTab` archive handling, deterministic `selectedEntry`, `quickFilter`-safe selection pruning, `Tab` focus handoff, all 40 `F1–F10` / `⇧`/`⌥`/`⌃` button bar shortcuts, reserved-shortcut protection, and strict main-window/modal event isolation.
+- **Archives (`ZIPFoundation` + Extraction UI)**: Cross-platform `ZIPFoundation` `.zip` creation/listing/extraction with Zip Slip protection, selective extraction, compound `.tar.*` and `7z -slt` support with deadlock-free async pipe draining, `F5` extraction from archive panes, and context menu **Browse Archive**, **Extract to Other Pane**, and **Extract Here** actions.
+- **Dual-Mode Search UI**: Segmented **Filename (Spotlight)** / **Content** mode picker with live streaming results, Cancel button, `"No matches found"` state, and click-to-select navigation.
+- **Browse Network Toolbar Button (`⌘K`)**: Top toolbar `network` popover (`NetworkBrowserView` / `NetworkBrowserViewModel`) with mounted network share listing & eject, Bonjour LAN discovery (`_smb._tcp`, `_afpovertcp._tcp`, `_webdav._tcp`), recent servers, and native `NetFS` Connect to Server mounting directly into the active pane.
+- **Core Hardening**: `GitStatusActor` NUL-delimited `status --porcelain=v1 -z` (with `Settings → General` **Show Git status badges** toggle), single-pass `ParameterExpander` with `{~}` and double-quote escaping, iterative $O(N \cdot M)$ `FileTypeMatcher` globbing, `FileSystemActor` UTType resolution & symlink-directory detection, and iCloud sync for `showGitStatus`, `keyBindings`, and `tableColumnCustomization`.
+- **Full Localization Audit**: Expanded `Localizable.xcstrings` across `en`, `de`, `es`, and `fr` covering menus, toolbars, columns, context menus, dialogs (`String(localized:)`), settings, button bar editor, search, operations, and help headers.
+
 ## Editable Columns & Locale Fix (0.6.1)
 
 - **English Localization Fallback Fix**: Added `CFBundleDevelopmentRegion = en`, `CFBundleLocalizations`, and `Contents/Resources/en.lproj` creation in `Makefile` so macOS never falls back to German (`de.lproj`) on `en-*` / other locales.
@@ -293,7 +303,7 @@ Selection commands (no default binding — assign in Settings if desired):
 ## Active Pane Model
 
 - One pane is marked Active with visual emphasis.
-- Tab toggles active pane.
+- Tab toggles active pane and moves keyboard/table first-responder focus directly into the other pane's file list (selecting the first row if nothing is selected).
 - Transfer operations execute from Active pane to the other pane.
 - Space key on active pane opens Quick Look for the selected item.
 
@@ -402,7 +412,10 @@ All existing `DebugEventLogger` calls are automatically routed through `os.Logge
 
 ## Configurable Button Bar
 
-All 40 button slots (4 rows × 10 columns) are now fully user-configurable.
+All 40 button slots (4 rows × 10 columns) are now fully user-configurable and
+bound to keyboard shortcuts: `F1`–`F10` (row 1), `⇧F1`–`⇧F10` (row 2),
+`⌥F1`–`⌥F10` (row 3), and `⌃F1`–`⌃F10` (row 4). Both `F8` and `⌫` trigger
+**Move to Trash** for single or multi-selected items.
 
 **To edit a slot:** right-click any button → **Edit F{n}…**
 

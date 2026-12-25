@@ -8,16 +8,23 @@ package final class CoreShellVariablesStore: ObservableObject {
 
     private let userDefaults: UserDefaults
     private let udKey = "settings.shellVariables"
+    nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     package init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         load()
-        NotificationCenter.default.addObserver(
+        cloudObserver = NotificationCenter.default.addObserver(
             forName: .dopusCloudSettingsDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.load() }
+        }
+    }
+
+    deinit {
+        if let obs = cloudObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -29,7 +36,8 @@ package final class CoreShellVariablesStore: ObservableObject {
     }
 
     package func remove(_ name: String) {
-        variables.removeValue(forKey: name)
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        variables.removeValue(forKey: key)
         save()
     }
 

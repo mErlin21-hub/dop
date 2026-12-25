@@ -79,12 +79,15 @@ struct SettingsView: View {
     @AppStorage("settings.showSystemStatusFooter") private var showSystemStatusFooter = true
     @AppStorage("settings.showSelectedSummary") private var showSelectedSummary = true
     @AppStorage("settings.foldersFirst") private var foldersFirst = true
+    @AppStorage("settings.showGitStatus") private var showGitStatus = true
     @AppStorage("settings.defaultConflictPolicy") private var defaultConflictPolicy = ConflictPolicy.ask.rawValue
     @AppStorage("settings.confirmMoveToTrash") private var confirmMoveToTrash = true
 #if DEBUG
     @AppStorage("settings.enableDebugOnLaunch") private var enableDebugOnLaunch = false
 #endif
     @AppStorage("settings.buttonBarRows") private var buttonBarRows: Int = 4
+    @State private var recordingCommand: PaneCommand?
+    @State private var shortcutWarning: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -146,6 +149,7 @@ struct SettingsView: View {
                 Toggle("Show system status footer", isOn: $showSystemStatusFooter)
                 Toggle("Show selected item summary", isOn: $showSelectedSummary)
                 Toggle("Show folders before files", isOn: $foldersFirst)
+                Toggle("Show Git status badges", isOn: $showGitStatus)
             }
             .formStyle(.grouped)
         }
@@ -528,9 +532,15 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
 
-            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab is reserved for pane switching and cannot be reassigned.")
+            Text("Click \"Record\" then press the key combination you want. Esc cancels recording. Tab, ⌘T, ⌘W, and ⌘1–9 are reserved and cannot be reassigned.")
                 .foregroundStyle(.secondary)
                 .font(.caption)
+
+            if let shortcutWarning {
+                Text(shortcutWarning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
 
             let categories = ["File Operations", "Selection", "Navigation"]
             let grouped = Dictionary(grouping: PaneCommand.allCases, by: \.category)
@@ -550,8 +560,12 @@ struct SettingsView: View {
                                         Text(command.label)
                                             .frame(minWidth: 200, alignment: .leading)
                                         Spacer()
-                                        KeyRecorderView(command: command,
-                                                        store: KeyBindingsStore.shared)
+                                        KeyRecorderView(
+                                            command: command,
+                                            store: KeyBindingsStore.shared,
+                                            recordingCommand: $recordingCommand,
+                                            warningMessage: $shortcutWarning
+                                        )
                                     }
                                     .padding(.vertical, 5)
                                     Divider()
@@ -563,6 +577,10 @@ struct SettingsView: View {
                 .padding(.bottom, 8)
             }
         }
+        .onDisappear {
+            recordingCommand = nil
+            shortcutWarning = nil
+        }
     }
 }
 
@@ -571,15 +589,17 @@ struct SettingsView: View {
 private struct KeyRecorderView: View {
     let command: PaneCommand
     @ObservedObject var store: KeyBindingsStore
+    @Binding var recordingCommand: PaneCommand?
+    @Binding var warningMessage: String?
 
-    @State private var recording = false
     @State private var monitor: Any?
 
+    private var isRecording: Bool { recordingCommand == command }
     private var currentBinding: KeyBinding? { store.bindings[command] }
 
     var body: some View {
         HStack(spacing: 6) {
-            if recording {
+            if isRecording {
                 Text("Press any key…")
                     .foregroundStyle(.orange)
                     .frame(minWidth: 110, alignment: .leading)
@@ -594,6 +614,7 @@ private struct KeyRecorderView: View {
                 Button("Record") { startRecording() }
                     .buttonStyle(.borderless)
                 Button("Reset") {
+                    warningMessage = nil
                     store.setBinding(command.defaultBinding, for: command)
                 }
                 .buttonStyle(.borderless)
@@ -601,24 +622,53 @@ private struct KeyRecorderView: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .onDisappear { stopRecording() }
+        .onChange(of: recordingCommand) { _, newValue in
+            if newValue != command {
+                removeMonitor()
+            }
+        }
+        .onDisappear {
+            if isRecording {
+                stopRecording()
+            } else {
+                removeMonitor()
+            }
+        }
     }
 
     private func startRecording() {
-        recording = true
+        warningMessage = nil
+        recordingCommand = command
+        removeMonitor()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard recordingCommand == command else { return event }
             if event.keyCode == 53 {   // Esc = cancel
                 stopRecording()
                 return nil
             }
-            store.setBinding(KeyBinding(event: event), for: command)
+            let candidate = KeyBinding(event: event)
+            if KeyBindingsStore.isReserved(candidate) {
+                warningMessage = "\(candidate.displayString) is reserved by DOpus and cannot be reassigned."
+            } else {
+                warningMessage = nil
+                store.setBinding(candidate, for: command)
+            }
             stopRecording()
             return nil
         }
     }
 
     private func stopRecording() {
-        recording = false
-        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+        if recordingCommand == command {
+            recordingCommand = nil
+        }
+        removeMonitor()
+    }
+
+    private func removeMonitor() {
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
     }
 }

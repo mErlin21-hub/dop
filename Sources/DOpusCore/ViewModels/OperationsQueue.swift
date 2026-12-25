@@ -35,25 +35,41 @@ import OSLog
     }
 
     package func register(id: UUID, task: Task<Void, Never>) {
+        guard let op = operations.first(where: { $0.id == id }), !op.state.isTerminal else {
+            task.cancel()
+            return
+        }
         tasks[id] = task
     }
 
     package func update(id: UUID, _ transform: (inout FileOperation) -> Void) {
         guard let idx = operations.firstIndex(where: { $0.id == id }) else { return }
-        let wasTerminal = operations[idx].state.isTerminal
+        guard !operations[idx].state.isTerminal else { return }
         transform(&operations[idx])
-        if !wasTerminal && operations[idx].state.isTerminal {
+        if operations[idx].state.isTerminal {
             let op = operations[idx]
+            tasks.removeValue(forKey: id)
             Logger.operations.info("finished \(op.kind.label, privacy: .public) [\(op.state.label, privacy: .public)]: \(op.description, privacy: .public)")
             if op.output.isEmpty {
-                scheduleAutoDismiss(id: id)
+                switch op.state {
+                case .completed, .cancelled:
+                    scheduleAutoDismiss(id: id)
+                case .failed, .queued, .running:
+                    break
+                }
             }
         }
     }
 
     private func scheduleAutoDismiss(id: UUID, after seconds: Double = 3.0) {
+        autoDismissTasks[id]?.cancel()
         autoDismissTasks[id] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            do {
+                try await Task.sleep(for: .seconds(seconds))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
             self?.dismiss(id: id)
         }
     }
@@ -65,14 +81,14 @@ import OSLog
             $0.state = .cancelled
             $0.completedAt = Date()
         }
-        // update() triggers scheduleAutoDismiss for the cancelled op
     }
 
     package func dismiss(id: UUID) {
         autoDismissTasks[id]?.cancel()
         autoDismissTasks.removeValue(forKey: id)
-        operations.removeAll { $0.id == id }
+        tasks[id]?.cancel()
         tasks.removeValue(forKey: id)
+        operations.removeAll { $0.id == id }
     }
 
     package func dismissDone() {

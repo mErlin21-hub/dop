@@ -5,22 +5,32 @@ import AppKit
 struct TabBarView: View {
     @ObservedObject var tabs: TabbedPane
     var isPaneActive: Bool = true
+    var onActivate: () -> Void = {}
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 3) {
-                ForEach(tabs.tabs.indices, id: \.self) { idx in
+                ForEach(Array(tabs.tabs.enumerated()), id: \.element.id) { idx, pane in
                     TabItemButton(
-                        title: tabTitle(for: tabs.tabs[idx]),
+                        pane: pane,
                         isActive: idx == tabs.activeTabIndex,
                         isPaneActive: isPaneActive,
                         canClose: tabs.tabs.count > 1,
-                        onSelect: { tabs.switchToTab(idx) },
-                        onClose: { tabs.closeTab(at: idx) }
+                        onSelect: {
+                            onActivate()
+                            tabs.switchToTab(idx)
+                        },
+                        onClose: {
+                            onActivate()
+                            tabs.closeTab(at: idx)
+                        }
                     )
                 }
 
-                Button(action: { tabs.newTab() }) {
+                Button(action: {
+                    onActivate()
+                    tabs.newTab()
+                }) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -41,15 +51,10 @@ struct TabBarView: View {
         .frame(height: 32)
         .background(Color(NSColor.windowBackgroundColor).opacity(0.65))
     }
-
-    private func tabTitle(for vm: PaneViewModel) -> String {
-        let last = URL(fileURLWithPath: vm.pathText).lastPathComponent
-        return last.isEmpty ? "/" : last
-    }
 }
 
 private struct TabItemButton: View {
-    let title: String
+    @ObservedObject var pane: PaneViewModel
     let isActive: Bool
     let isPaneActive: Bool
     let canClose: Bool
@@ -57,6 +62,14 @@ private struct TabItemButton: View {
     let onClose: () -> Void
 
     @State private var isHovered = false
+
+    private var title: String {
+        if pane.isInsideArchive, let archiveName = pane.archiveURL?.lastPathComponent {
+            return archiveName
+        }
+        let last = URL(fileURLWithPath: pane.pathText).lastPathComponent
+        return last.isEmpty ? "/" : last
+    }
 
     var body: some View {
         HStack(spacing: 4) {

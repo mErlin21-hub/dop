@@ -41,8 +41,12 @@ struct DOpusApp: App {
                     NSApp.orderFrontStandardAboutPanel(options: AppVersion.aboutPanelOptions)
                 }
             }
-            CommandMenu("View") {
+            CommandGroup(before: .sidebar) {
                 SidebarToggleCommand()
+                Button("Browse Network…") {
+                    NotificationCenter.default.post(name: .dopusOpenNetworkBrowser, object: nil)
+                }
+                .keyboardShortcut("k", modifiers: .command)
             }
             CommandGroup(replacing: .help) {
                 Button("DOpus Help") {
@@ -61,6 +65,10 @@ struct DOpusApp: App {
             SettingsView()
         }
     }
+}
+
+extension Notification.Name {
+    static let dopusOpenNetworkBrowser = Notification.Name("dopus.openNetworkBrowser")
 }
 
 private struct SidebarToggleCommand: View {

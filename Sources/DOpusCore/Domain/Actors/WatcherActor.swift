@@ -32,7 +32,8 @@ package actor WatcherActor {
             queue: .global(qos: .utility)
         )
         let path = url.path
-        source.setEventHandler {
+        source.setEventHandler { [weak source] in
+            guard let source, !source.isCancelled else { return }
             Logger.watcher.info("change detected: \(path, privacy: .public)")
             onChange()
         }

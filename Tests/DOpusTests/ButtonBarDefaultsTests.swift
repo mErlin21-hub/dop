@@ -57,4 +57,27 @@ final class ButtonBarDefaultsTests: XCTestCase {
 
         XCTAssertTrue(configuredSlots.allSatisfy { $0.colorHex != nil })
     }
+
+    func testFunctionKeyCodesMapToExpectedButtonBarSlots() {
+        let slots = ButtonBarDefaults.slots()
+        let expected: [UInt16] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109]
+        for (col, keyCode) in expected.enumerated() {
+            XCTAssertEqual(ButtonBarDefaults.columnIndex(forKeyCode: keyCode), col)
+        }
+        XCTAssertNil(ButtonBarDefaults.columnIndex(forKeyCode: 53))
+
+        // F3 -> View (quickLook)
+        guard let f3Col = ButtonBarDefaults.columnIndex(forKeyCode: 99),
+              case .pane(.quickLook)? = slots[0][f3Col].userCommand else {
+            XCTFail("Expected F3 to map to .quickLook")
+            return
+        }
+
+        // F8 -> Delete (moveToTrash)
+        guard let f8Col = ButtonBarDefaults.columnIndex(forKeyCode: 100),
+              case .pane(.moveToTrash)? = slots[0][f8Col].userCommand else {
+            XCTFail("Expected F8 to map to .moveToTrash")
+            return
+        }
+    }
 }

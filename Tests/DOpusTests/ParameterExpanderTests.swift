@@ -127,4 +127,33 @@ final class ParameterExpanderTests: XCTestCase {
         let ctx = context()
         XCTAssertEqual(try ParameterExpander.expand(template: "plain text", context: ctx), "plain text")
     }
+
+    func testHomeTokenExpands() throws {
+        let ctx = context()
+        let expanded = try ParameterExpander.expand(template: "{~}", context: ctx)
+        XCTAssertEqual(expanded, FileManager.default.homeDirectoryForCurrentUser.path)
+    }
+
+    func testTripleBracesExpandEscapedBraceAroundToken() throws {
+        let ctx = context(selected: [makeEntry("/tmp/source/report.pdf")])
+        XCTAssertEqual(try ParameterExpander.expand(template: "{{{f}}}", context: ctx), "{report.pdf}")
+    }
+
+    func testNoSecondOrderExpansion() throws {
+        let ctx = context(
+            selected: [makeEntry("/tmp/source/{d}.txt")],
+            destination: "/tmp/DEST"
+        )
+        XCTAssertEqual(try ParameterExpander.expand(template: "{f}", context: ctx), "{d}.txt")
+    }
+
+    func testDoubleQuoteEscapingInMultiFileTokens() throws {
+        let ctx = context(selected: [
+            makeEntry("/tmp/source/a\"$b.txt")
+        ])
+        XCTAssertEqual(
+            try ParameterExpander.expand(template: "{F}", context: ctx),
+            "\"a\\\"\\$b.txt\""
+        )
+    }
 }

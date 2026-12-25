@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.6.1"
+    static let version   = "0.7.0"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,16 +17,19 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Editable Columns & Locale Fix:
-        • Localization fix: Fixed macOS app menu falling back to German by adding CFBundleDevelopmentRegion=en, CFBundleLocalizations, and en.lproj
-        • Editable file-list columns: Right-click any column header to show/hide columns, drag headers to reorder, or manage/reset them in Settings → Appearance
-        • New optional columns: Created, Extension, and Permissions (rwxr-xr-x) with persistent sort state
+        What's new in \(version) — Reliability, Archives, Search & Localization:
+        • Streaming byte-level copy progress with atomic overwrite staging, symlink/EXDEV safety, and Esc cancellation
+        • Fixed tab reactivity, pane switching focus handoff, all 40 F1–F10 button bar shortcuts, and multi-window/modal event isolation
+        • Upgraded ArchiveActor to cross-platform ZIPFoundation with Zip Slip protection, selective extraction, and UI Extract to Other Pane / Extract Here actions
+        • Dual-mode Search UI (Spotlight Filename & streaming Content search) with live results, Cancel, and click-to-select navigation
+        • Top toolbar Browse Network button (⌘K) with Bonjour LAN discovery (SMB/AFP/WebDAV), mounted share management, and native NetFS Connect to Server
+        • Git status porcelain -z parsing, Settings toggle, single-pass ParameterExpander, iterative FileTypeMatcher glob, and full en/de/es/fr localization
+
+        Previous (0.6.1):
+        • Fixed German app menu fallback, added persistent editable Table columns (Created, Extension, Permissions)
 
         Previous (0.6.0):
-        • New bundled app icon, macOS visual refresh, pinned '..' parent row, full-row context menu with Delete Permanently, wired File Types & Scripting settings, and zero compiler warnings
-
-        Previous (0.5.1):
-        • Phase 4 integration: Git status column, VoiceOver labels, unified Quick Look, functional App Intents, and dead-code cleanup
+        • New bundled app icon, macOS visual refresh, pinned '..' parent row, full-row context menu with Delete Permanently, and zero compiler warnings
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).

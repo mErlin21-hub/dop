@@ -1,8 +1,6 @@
 import Foundation
 import OSLog
-#if !os(macOS)
 import ZIPFoundation
-#endif
 
 /// Represents an entry (file or directory) within an archive.
 package struct ArchiveEntry: Identifiable, Sendable {
@@ -62,45 +60,64 @@ package enum ArchiveError: LocalizedError, Sendable {
 }
 
 /// Archive actor for listing, extracting, and creating archives.
-/// Currently supports zip via system tools; libarchive binding to follow for tar/7z.
-#if os(macOS)
+/// Uses ZIPFoundation for `.zip` on all platforms, and system `tar` / `7z` on macOS.
 package actor ArchiveActor {
 
     private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "archive")
     private let fileManager = FileManager.default
-    private let cacheDir: URL
 
-    package init() {
-        let cacheBase = fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        self.cacheDir = cacheBase.appendingPathComponent("com.rvandlik.dopus/Archives", isDirectory: true)
-        try? fileManager.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-    }
+    package init() {}
 
-    /// List entries in an archive without extracting.
-    /// Returns array of ArchiveEntry objects.
-    package func list(_ archiveURL: URL) async throws -> [ArchiveEntry] {
-        logger.debug("listing archive: \(archiveURL.path)")
-
-        let ext = archiveURL.pathExtension.lowercased()
-        switch ext {
-        case "zip":
-            return try listZipArchive(archiveURL)
-        case "tar":
-            return try listTarArchive(archiveURL)
-        case "gz", "tgz":
-            return try listTarGzArchive(archiveURL)
-        case "bz2", "tbz2", "tbz":
-            return try listTarBz2Archive(archiveURL)
-        case "xz", "txz":
-            return try listTarXzArchive(archiveURL)
-        case "7z":
-            return try list7zArchive(archiveURL)
-        default:
-            throw ArchiveError.unsupportedFormat(ext)
+    /// Detect archive format from URL filename (handles compound `.tar.*` extensions).
+    package static func detectFormat(for archiveURL: URL) -> ArchiveFormat? {
+        let lowerName = archiveURL.lastPathComponent.lowercased()
+        if lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") {
+            return .tarGz
+        }
+        if lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tbz2") || lowerName.hasSuffix(".tbz") {
+            return .tarBz2
+        }
+        if lowerName.hasSuffix(".tar.xz") || lowerName.hasSuffix(".txz") {
+            return .tarXz
+        }
+        switch archiveURL.pathExtension.lowercased() {
+        case "zip": return .zip
+        case "tar": return .tar
+        case "7z":  return .sevenZ
+        default:    return nil
         }
     }
 
-    /// Extract specific entries from archive to destination.
+    /// List entries in an archive without extracting.
+    package func list(_ archiveURL: URL) async throws -> [ArchiveEntry] {
+        logger.debug("listing archive: \(archiveURL.path)")
+
+        guard let format = Self.detectFormat(for: archiveURL) else {
+            throw ArchiveError.unsupportedFormat(archiveURL.pathExtension.lowercased())
+        }
+
+        switch format {
+        case .zip:
+            return try listZipArchive(archiveURL)
+        #if os(macOS)
+        case .tar:
+            return try await listTarArchive(archiveURL, flag: "-tf")
+        case .tarGz:
+            return try await listTarArchive(archiveURL, flag: "-tzf")
+        case .tarBz2:
+            return try await listTarArchive(archiveURL, flag: "-tjf")
+        case .tarXz:
+            return try await listTarArchive(archiveURL, flag: "-tJf")
+        case .sevenZ:
+            return try await list7zArchive(archiveURL)
+        #else
+        default:
+            throw ArchiveError.unsupportedFormat(format.rawValue)
+        #endif
+        }
+    }
+
+    /// Extract specific entries (or all entries if `entries` is empty) from archive to destination.
     package func extract(
         _ entries: [ArchiveEntry],
         from archiveURL: URL,
@@ -109,25 +126,31 @@ package actor ArchiveActor {
     ) async throws {
         logger.debug("extracting \(entries.count) entries from \(archiveURL.path)")
 
+        guard let format = Self.detectFormat(for: archiveURL) else {
+            throw ArchiveError.unsupportedFormat(archiveURL.pathExtension.lowercased())
+        }
+
         try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
 
-        let ext = archiveURL.pathExtension.lowercased()
-        switch ext {
-        case "zip":
+        switch format {
+        case .zip:
             try extractZipArchive(from: archiveURL, to: destination, entries: entries)
-        case "tar":
-            try extractTarArchive(from: archiveURL, to: destination)
-        case "gz", "tgz":
-            try extractTarGzArchive(from: archiveURL, to: destination)
-        case "bz2", "tbz2", "tbz":
-            try extractTarBz2Archive(from: archiveURL, to: destination)
-        case "xz", "txz":
-            try extractTarXzArchive(from: archiveURL, to: destination)
-        case "7z":
-            try extract7zArchive(from: archiveURL, to: destination, password: password)
+        #if os(macOS)
+        case .tar:
+            try await extractTarArchive(from: archiveURL, to: destination, flag: "-xf", entries: entries)
+        case .tarGz:
+            try await extractTarArchive(from: archiveURL, to: destination, flag: "-xzf", entries: entries)
+        case .tarBz2:
+            try await extractTarArchive(from: archiveURL, to: destination, flag: "-xjf", entries: entries)
+        case .tarXz:
+            try await extractTarArchive(from: archiveURL, to: destination, flag: "-xJf", entries: entries)
+        case .sevenZ:
+            try await extract7zArchive(from: archiveURL, to: destination, entries: entries, password: password)
+        #else
         default:
-            logger.warning("archive extraction not yet supported for: \(ext)")
-            throw ArchiveError.unsupportedFormat(ext)
+            _ = password
+            throw ArchiveError.unsupportedFormat(format.rawValue)
+        #endif
         }
     }
 
@@ -148,331 +171,13 @@ package actor ArchiveActor {
         }
     }
 
-    // MARK: - ZIP implementation (system ditto command)
+    // MARK: - ZIP implementation (ZIPFoundation on all platforms)
 
     private func listZipArchive(_ url: URL) throws -> [ArchiveEntry] {
-        // Use 'unzip -l' to list archive contents
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = ["-l", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        var entries: [ArchiveEntry] = []
-        let lines = output.split(separator: "\n").dropFirst(3).dropLast()  // skip header/footer
-
-        for line in lines {
-            let parts = line.split(separator: " ", omittingEmptySubsequences: true)
-            guard parts.count >= 4 else { continue }
-
-            let name = String(parts.last ?? "")
-            let size = Int64(parts[0]) ?? 0
-            let isDir = name.hasSuffix("/")
-
-            entries.append(ArchiveEntry(
-                path: name,
-                name: URL(fileURLWithPath: name).lastPathComponent,
-                size: size,
-                compressedSize: 0,
-                modificationDate: Date(),
-                isDirectory: isDir
-            ))
-        }
-
-        return entries
-    }
-
-    private func extractZipArchive(
-        from archiveURL: URL,
-        to destination: URL,
-        entries: [ArchiveEntry]
-    ) throws {
-        // Use 'ditto -x' for extraction
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-x", "-k", archiveURL.path, destination.path]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("ditto exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted archive")
-    }
-
-    private func createZipArchive(at destinationURL: URL, from sources: [URL]) throws {
-        // Use 'ditto -c -k' for creating zip
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-
-        var args = ["-c", "-k", "--sequesterRsrc", "--keepParent"]
-        for source in sources {
-            args.append(source.path)
-        }
-        args.append(destinationURL.path)
-
-        process.arguments = args
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.cannotCreateArchive
-        }
-
-        logger.debug("successfully created archive: \(destinationURL.path)")
-    }
-
-    // MARK: - TAR implementation
-
-    private func listTarArchive(_ url: URL) throws -> [ArchiveEntry] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-tf", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        return parseTarListing(output)
-    }
-
-    private func listTarGzArchive(_ url: URL) throws -> [ArchiveEntry] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-tzf", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        return parseTarListing(output)
-    }
-
-    private func listTarBz2Archive(_ url: URL) throws -> [ArchiveEntry] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-tjf", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        return parseTarListing(output)
-    }
-
-    private func listTarXzArchive(_ url: URL) throws -> [ArchiveEntry] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-tJf", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        return parseTarListing(output)
-    }
-
-    private func list7zArchive(_ url: URL) throws -> [ArchiveEntry] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/7z")
-        process.arguments = ["l", url.path]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        process.waitUntilExit()
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-
-        return parse7zListing(output)
-    }
-
-    private func parseTarListing(_ output: String) -> [ArchiveEntry] {
-        var entries: [ArchiveEntry] = []
-        let lines = output.split(separator: "\n", omittingEmptySubsequences: true)
-
-        for line in lines {
-            let path = String(line).trimmingCharacters(in: .whitespaces)
-            guard !path.isEmpty else { continue }
-
-            let isDir = path.hasSuffix("/")
-            let name = URL(fileURLWithPath: path).lastPathComponent
-
-            entries.append(ArchiveEntry(
-                path: path,
-                name: isDir ? String(name.dropLast()) : name,
-                size: 0,
-                compressedSize: 0,
-                modificationDate: Date(),
-                isDirectory: isDir
-            ))
-        }
-
-        return entries
-    }
-
-    private func parse7zListing(_ output: String) -> [ArchiveEntry] {
-        var entries: [ArchiveEntry] = []
-        let lines = output.split(separator: "\n")
-        var foundHeader = false
-
-        for line in lines {
-            let lineStr = String(line).trimmingCharacters(in: .whitespaces)
-
-            // Look for the header line that starts listing
-            if lineStr.contains("---") && lineStr.contains("----") {
-                foundHeader = true
-                continue
-            }
-
-            if !foundHeader || lineStr.isEmpty { continue }
-
-            // Parse 7z list output (Date Time Attr Size CompressedSize Name)
-            let parts = lineStr.split(separator: " ", maxSplits: 6, omittingEmptySubsequences: true)
-            guard parts.count >= 6 else { continue }
-
-            let name = String(parts.last ?? "")
-            if name == "." || name == ".." { continue }
-
-            let sizeStr = String(parts[4])
-            let size = Int64(sizeStr) ?? 0
-            let isDir = name.hasSuffix("/")
-
-            entries.append(ArchiveEntry(
-                path: name,
-                name: isDir ? String(name.dropLast()) : name,
-                size: size,
-                compressedSize: 0,
-                modificationDate: Date(),
-                isDirectory: isDir
-            ))
-        }
-
-        return entries
-    }
-
-    private func extractTarArchive(from archiveURL: URL, to destination: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-xf", archiveURL.path, "-C", destination.path]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("tar exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted tar archive")
-    }
-
-    private func extractTarGzArchive(from archiveURL: URL, to destination: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-xzf", archiveURL.path, "-C", destination.path]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("tar -xzf exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted tar.gz archive")
-    }
-
-    private func extractTarBz2Archive(from archiveURL: URL, to destination: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-xjf", archiveURL.path, "-C", destination.path]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("tar -xjf exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted tar.bz2 archive")
-    }
-
-    private func extractTarXzArchive(from archiveURL: URL, to destination: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = ["-xJf", archiveURL.path, "-C", destination.path]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("tar -xJf exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted tar.xz archive")
-    }
-
-    private func extract7zArchive(from archiveURL: URL, to destination: URL, password: String?) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/7z")
-
-        var args = ["x", "-o" + destination.path]
-        if let pwd = password {
-            args.append("-p" + pwd)
-        }
-        args.append(archiveURL.path)
-
-        process.arguments = args
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw ArchiveError.extractionFailed("7z exited with code \(process.terminationStatus)")
-        }
-
-        logger.debug("successfully extracted 7z archive")
-    }
-}
-#else
-package actor ArchiveActor {
-    private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "archive")
-    private let fileManager = FileManager.default
-
-    package init() {}
-
-    package func list(_ archiveURL: URL) async throws -> [ArchiveEntry] {
-        let ext = archiveURL.pathExtension.lowercased()
-        guard ext == "zip" else {
-            throw ArchiveError.unsupportedFormat(ext)
-        }
-
-        guard let archive = Archive(url: archiveURL, accessMode: .read) else {
+        let archive: ZIPFoundation.Archive
+        do {
+            archive = try ZIPFoundation.Archive(url: url, accessMode: .read)
+        } catch {
             throw ArchiveError.corruptArchive
         }
 
@@ -495,56 +200,67 @@ package actor ArchiveActor {
         return results.sorted { $0.id < $1.id }
     }
 
-    package func extract(
-        _ entries: [ArchiveEntry],
+    private func extractZipArchive(
         from archiveURL: URL,
         to destination: URL,
-        password: String? = nil
-    ) async throws {
-        _ = password
-        let ext = archiveURL.pathExtension.lowercased()
-        guard ext == "zip" else {
-            throw ArchiveError.unsupportedFormat(ext)
-        }
-
-        guard let archive = Archive(url: archiveURL, accessMode: .read) else {
+        entries: [ArchiveEntry]
+    ) throws {
+        let archive: ZIPFoundation.Archive
+        do {
+            archive = try ZIPFoundation.Archive(url: archiveURL, accessMode: .read)
+        } catch {
             throw ArchiveError.corruptArchive
         }
 
-        try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
-
-        let selected = Set(entries.map(\.id))
+        let resolvedDest = destination.standardizedFileURL.path
+        let selectedIDs = Set(entries.map(\.id))
 
         for entry in archive {
-            if !selected.isEmpty {
-                let exact = selected.contains(entry.path)
-                let inside = selected.contains { prefix in
-                    entry.path.hasPrefix(prefix + "/")
+            try Task.checkCancellation()
+
+            if !selectedIDs.isEmpty {
+                let exact = selectedIDs.contains(entry.path)
+                let inside = selectedIDs.contains { prefix in
+                    let normalizedPrefix = prefix.hasSuffix("/") ? prefix : prefix + "/"
+                    return entry.path.hasPrefix(normalizedPrefix)
                 }
                 if !exact && !inside {
                     continue
                 }
             }
 
-            let target = destination.appendingPathComponent(entry.path)
-            try fileManager.createDirectory(
-                at: target.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            _ = try archive.extract(entry, to: target)
+            // Zip Slip guard: reject absolute paths and `..` traversal escaping destination.
+            guard !entry.path.hasPrefix("/") else {
+                throw ArchiveError.extractionFailed("Unsafe archive path: \(entry.path)")
+            }
+            let target = destination.appendingPathComponent(entry.path).standardizedFileURL
+            guard target.path == resolvedDest || target.path.hasPrefix(resolvedDest + "/") else {
+                throw ArchiveError.extractionFailed("Unsafe archive path: \(entry.path)")
+            }
+
+            if entry.type == .directory {
+                try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+            } else {
+                try fileManager.createDirectory(
+                    at: target.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                do {
+                    _ = try archive.extract(
+                        entry,
+                        to: target,
+                        symlinksValidWithin: destination.standardizedFileURL
+                    )
+                } catch {
+                    throw ArchiveError.extractionFailed(error.localizedDescription)
+                }
+            }
         }
 
-        logger.debug("successfully extracted selected entries from zip archive")
+        logger.debug("successfully extracted zip archive")
     }
 
-    package func create(
-        at destinationURL: URL,
-        format: ArchiveFormat,
-        from sources: [URL]
-    ) async throws {
-        guard format == .zip else {
-            throw ArchiveError.unsupportedFormat(format.rawValue)
-        }
+    private func createZipArchive(at destinationURL: URL, from sources: [URL]) throws {
         guard !sources.isEmpty else {
             throw ArchiveError.cannotCreateArchive
         }
@@ -553,7 +269,10 @@ package actor ArchiveActor {
             try fileManager.removeItem(at: destinationURL)
         }
 
-        guard let archive = Archive(url: destinationURL, accessMode: .create) else {
+        let archive: ZIPFoundation.Archive
+        do {
+            archive = try ZIPFoundation.Archive(url: destinationURL, accessMode: .create)
+        } catch {
             throw ArchiveError.cannotCreateArchive
         }
 
@@ -561,31 +280,265 @@ package actor ArchiveActor {
             try addSource(source, to: archive, rootName: source.lastPathComponent)
         }
 
-        logger.debug("successfully created zip archive")
+        logger.debug("successfully created zip archive: \(destinationURL.path)")
     }
 
-    private func addSource(_ source: URL, to archive: Archive, rootName: String) throws {
+    private func addSource(_ source: URL, to archive: ZIPFoundation.Archive, rootName: String) throws {
+        let baseURL = source.deletingLastPathComponent()
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir) else { return }
 
         if isDir.boolValue {
+            let rootDirPath = rootName.hasSuffix("/") ? rootName : rootName + "/"
+            try archive.addEntry(with: rootDirPath, relativeTo: baseURL)
+
             let enumerator = fileManager.enumerator(
                 at: source,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )
+            let sourcePrefix = source.standardizedFileURL.path + "/"
 
             while let item = enumerator?.nextObject() as? URL {
+                let itemPath = item.standardizedFileURL.path
+                guard itemPath.hasPrefix(sourcePrefix) else { continue }
+                let relative = String(itemPath.dropFirst(sourcePrefix.count))
                 let values = try item.resourceValues(forKeys: [.isDirectoryKey])
-                if values.isDirectory == true { continue }
-
-                let relative = item.path.replacingOccurrences(of: source.path + "/", with: "")
-                let entryPath = rootName + "/" + relative
-                try archive.addEntry(with: entryPath, relativeTo: source)
+                let entryPath = rootName + "/" + relative + (values.isDirectory == true ? "/" : "")
+                try archive.addEntry(with: entryPath, relativeTo: baseURL)
             }
         } else {
-            try archive.addEntry(with: rootName, relativeTo: source.deletingLastPathComponent())
+            try archive.addEntry(with: rootName, relativeTo: baseURL)
         }
     }
+
+    // MARK: - macOS TAR / 7z implementations
+
+    #if os(macOS)
+    private struct ProcessResult: Sendable {
+        let status: Int32
+        let stdout: Data
+        let stderr: Data
+    }
+
+    private static func runProcess(executable: String, arguments: [String]) async throws -> ProcessResult {
+        final class ProcessBox: @unchecked Sendable {
+            let process = Process()
+        }
+        let box = ProcessBox()
+        box.process.executableURL = URL(fileURLWithPath: executable)
+        box.process.arguments = arguments
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        box.process.standardOutput = stdoutPipe
+        box.process.standardError = stderrPipe
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let group = DispatchGroup()
+                    final class DataBox: @unchecked Sendable { var data = Data() }
+                    let outBox = DataBox()
+                    let errBox = DataBox()
+
+                    do {
+                        try box.process.run()
+                    } catch {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        outBox.data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        errBox.data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+
+                    box.process.waitUntilExit()
+                    group.wait()
+
+                    continuation.resume(returning: ProcessResult(
+                        status: box.process.terminationStatus,
+                        stdout: outBox.data,
+                        stderr: errBox.data
+                    ))
+                }
+            }
+        } onCancel: {
+            if box.process.isRunning {
+                box.process.terminate()
+            }
+        }
+    }
+
+    private func listTarArchive(_ url: URL, flag: String) async throws -> [ArchiveEntry] {
+        let result = try await Self.runProcess(
+            executable: "/usr/bin/tar",
+            arguments: [flag, url.path]
+        )
+        guard result.status == 0 else {
+            throw ArchiveError.corruptArchive
+        }
+        guard let output = String(data: result.stdout, encoding: .utf8) else { return [] }
+        return Self.parseTarListing(output)
+    }
+
+    package static func parseTarListing(_ output: String) -> [ArchiveEntry] {
+        var entries: [ArchiveEntry] = []
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: true)
+
+        for line in lines {
+            let path = String(line).trimmingCharacters(in: .whitespaces)
+            guard !path.isEmpty else { continue }
+
+            let isDir = path.hasSuffix("/")
+            let name = URL(fileURLWithPath: path).lastPathComponent
+
+            entries.append(ArchiveEntry(
+                path: path,
+                name: name,
+                size: 0,
+                compressedSize: 0,
+                modificationDate: Date(),
+                isDirectory: isDir
+            ))
+        }
+
+        return entries
+    }
+
+    private func extractTarArchive(
+        from archiveURL: URL,
+        to destination: URL,
+        flag: String,
+        entries: [ArchiveEntry]
+    ) async throws {
+        var args = [flag, archiveURL.path, "-C", destination.path]
+        if !entries.isEmpty {
+            args.append("--")
+            args.append(contentsOf: entries.map(\.id))
+        }
+
+        let result = try await Self.runProcess(executable: "/usr/bin/tar", arguments: args)
+        guard result.status == 0 else {
+            let errText = String(data: result.stderr, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw ArchiveError.extractionFailed(errText.isEmpty ? "tar exited with code \(result.status)" : errText)
+        }
+
+        logger.debug("successfully extracted tar archive")
+    }
+
+    private static func find7zExecutable() -> String? {
+        let candidates = [
+            "/opt/homebrew/bin/7zz",
+            "/opt/homebrew/bin/7z",
+            "/usr/local/bin/7zz",
+            "/usr/local/bin/7z",
+            "/usr/bin/7z"
+        ]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    private func list7zArchive(_ url: URL) async throws -> [ArchiveEntry] {
+        guard let executable = Self.find7zExecutable() else {
+            throw ArchiveError.unsupportedFormat("7z (install 7-zip via Homebrew: brew install sevenzip)")
+        }
+        let result = try await Self.runProcess(executable: executable, arguments: ["l", "-slt", url.path])
+        guard result.status == 0 else {
+            throw ArchiveError.corruptArchive
+        }
+        guard let output = String(data: result.stdout, encoding: .utf8) else { return [] }
+        return Self.parse7zSLTListing(output)
+    }
+
+    package static func parse7zSLTListing(_ output: String) -> [ArchiveEntry] {
+        var entries: [ArchiveEntry] = []
+        guard let separatorRange = output.range(of: "----------\n") else { return entries }
+        let body = output[separatorRange.upperBound...]
+        let blocks = body.components(separatedBy: "\n\n")
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+
+        for block in blocks {
+            var path: String?
+            var size: Int64 = 0
+            var packedSize: Int64 = 0
+            var isDir = false
+            var modDate = Date()
+
+            for line in block.split(separator: "\n") {
+                if line.hasPrefix("Path = ") {
+                    path = String(line.dropFirst("Path = ".count))
+                } else if line.hasPrefix("Size = ") {
+                    size = Int64(line.dropFirst("Size = ".count)) ?? 0
+                } else if line.hasPrefix("Packed Size = ") {
+                    packedSize = Int64(line.dropFirst("Packed Size = ".count)) ?? 0
+                } else if line.hasPrefix("Attributes = ") {
+                    let attrs = String(line.dropFirst("Attributes = ".count))
+                    isDir = attrs.hasPrefix("D")
+                } else if line.hasPrefix("Folder = ") {
+                    if line.dropFirst("Folder = ".count) == "+" {
+                        isDir = true
+                    }
+                } else if line.hasPrefix("Modified = ") {
+                    let dateStr = String(line.dropFirst("Modified = ".count).prefix(19))
+                    if let parsed = formatter.date(from: dateStr) {
+                        modDate = parsed
+                    }
+                }
+            }
+
+            guard let entryPath = path, !entryPath.isEmpty, entryPath != ".", entryPath != ".." else {
+                continue
+            }
+            entries.append(ArchiveEntry(
+                path: entryPath,
+                name: URL(fileURLWithPath: entryPath).lastPathComponent,
+                size: isDir ? 0 : size,
+                compressedSize: packedSize,
+                modificationDate: modDate,
+                isDirectory: isDir
+            ))
+        }
+
+        return entries
+    }
+
+    private func extract7zArchive(
+        from archiveURL: URL,
+        to destination: URL,
+        entries: [ArchiveEntry],
+        password: String?
+    ) async throws {
+        guard let executable = Self.find7zExecutable() else {
+            throw ArchiveError.extractionFailed("7z is not installed (brew install sevenzip)")
+        }
+        var args = ["x", "-y", "-o" + destination.path]
+        if let pwd = password, !pwd.isEmpty {
+            args.append("-p" + pwd)
+        }
+        args.append(archiveURL.path)
+        if !entries.isEmpty {
+            args.append("--")
+            args.append(contentsOf: entries.map(\.id))
+        }
+
+        let result = try await Self.runProcess(executable: executable, arguments: args)
+        guard result.status == 0 else {
+            let errText = String(data: result.stderr, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw ArchiveError.extractionFailed(errText.isEmpty ? "7z exited with code \(result.status)" : errText)
+        }
+
+        logger.debug("successfully extracted 7z archive")
+    }
+    #endif
 }
-#endif

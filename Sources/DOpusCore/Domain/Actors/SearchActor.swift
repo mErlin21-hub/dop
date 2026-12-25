@@ -2,16 +2,25 @@ import Foundation
 import OSLog
 #if os(macOS)
 import CoreServices
+import Darwin
 #endif
 
 /// Represents a line match from content search with surrounding context.
-package struct SearchMatch: Sendable {
+package struct SearchMatch: Identifiable, Sendable {
+    package let id: UUID
     package let file: FileEntry
     package let lineNumber: Int
     package let lineText: String
     package let context: [String]
 
-    package init(file: FileEntry, lineNumber: Int, lineText: String, context: [String] = []) {
+    package init(
+        id: UUID = UUID(),
+        file: FileEntry,
+        lineNumber: Int,
+        lineText: String,
+        context: [String] = []
+    ) {
+        self.id = id
         self.file = file
         self.lineNumber = lineNumber
         self.lineText = lineText
@@ -42,8 +51,12 @@ package struct SearchOptions: Sendable {
     }
 }
 
-/// Search actor supporting content-based recursive search.
-/// Spotlight integration to follow after AsyncSequence infrastructure is in place.
+private struct FileIdentity: Hashable {
+    let dev: Int32
+    let ino: UInt64
+}
+
+/// Search actor supporting content-based recursive search and Spotlight queries.
 package actor SearchActor {
 
     private let logger = Logger(subsystem: "com.rvandlik.dopus", category: "search")
@@ -59,29 +72,37 @@ package actor SearchActor {
         options: SearchOptions = SearchOptions()
     ) -> AsyncThrowingStream<SearchMatch, Error> {
         AsyncThrowingStream { continuation in
-            Task.detached(priority: .userInitiated) { [weak self] in
+            let task = Task.detached(priority: .userInitiated) { [weak self] in
                 do {
                     guard let self else {
                         continuation.finish(throwing: CancellationError())
                         return
                     }
 
+                    let effectivePattern = options.wholeWords ? "\\b(?:\(pattern))\\b" : pattern
                     let regex = try NSRegularExpression(
-                        pattern: pattern,
+                        pattern: effectivePattern,
                         options: options.caseSensitive ? [] : [.caseInsensitive]
                     )
 
+                    var visited = Set<FileIdentity>()
                     await self.searchDirectory(
                         directory,
                         regex: regex,
                         options: options,
+                        visited: &visited,
                         continuation: continuation
                     )
 
                     continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish(throwing: CancellationError())
                 } catch {
                     continuation.finish(throwing: error)
                 }
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
             }
         }
     }
@@ -92,12 +113,25 @@ package actor SearchActor {
         _ url: URL,
         regex: NSRegularExpression,
         options: SearchOptions,
+        visited: inout Set<FileIdentity>,
         continuation: AsyncThrowingStream<SearchMatch, Error>.Continuation
     ) async {
+        guard !Task.isCancelled else { return }
+
+        #if os(macOS)
+        if let id = fileIdentity(for: url.path) {
+            if !visited.insert(id).inserted {
+                return
+            }
+        }
+        #endif
+
         do {
             let contents = try fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
 
             for item in contents {
+                guard !Task.isCancelled else { return }
+
                 let itemPath = item.path
                 let fileName = item.lastPathComponent
 
@@ -105,13 +139,22 @@ package actor SearchActor {
                     continue
                 }
 
+                let itemIsSymlink = isSymlink(itemPath)
+                if itemIsSymlink && !options.followSymlinks {
+                    continue
+                }
+
                 var isDir: ObjCBool = false
                 guard fileManager.fileExists(atPath: itemPath, isDirectory: &isDir) else { continue }
 
                 if isDir.boolValue {
-                    if options.followSymlinks || !isSymlink(itemPath) {
-                        await searchDirectory(item, regex: regex, options: options, continuation: continuation)
-                    }
+                    await searchDirectory(
+                        item,
+                        regex: regex,
+                        options: options,
+                        visited: &visited,
+                        continuation: continuation
+                    )
                 } else {
                     await searchFile(item, regex: regex, options: options, continuation: continuation)
                 }
@@ -127,6 +170,8 @@ package actor SearchActor {
         options: SearchOptions,
         continuation: AsyncThrowingStream<SearchMatch, Error>.Continuation
     ) async {
+        guard !Task.isCancelled else { return }
+
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
             let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -143,6 +188,7 @@ package actor SearchActor {
             )
 
             for (lineIdx, line) in lines.enumerated() {
+                guard !Task.isCancelled else { return }
                 let nsLine = line as NSString
                 let matches = regex.matches(in: line, range: NSRange(location: 0, length: nsLine.length))
 
@@ -171,16 +217,29 @@ package actor SearchActor {
         }
     }
 
+    #if os(macOS)
+    private func fileIdentity(for path: String) -> FileIdentity? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return FileIdentity(dev: st.st_dev, ino: st.st_ino)
+    }
+    #endif
+
     private func contextLines(around lineIdx: Int, in lines: [String], count: Int) -> [String] {
+        guard count > 0, !lines.isEmpty else { return [] }
         var context: [String] = []
         let start = max(0, lineIdx - count)
         let end = min(lines.count - 1, lineIdx + count)
 
-        for i in start..<lineIdx {
-            context.append("  \(i + 1): \(lines[i])")
+        if start < lineIdx {
+            for i in start..<lineIdx {
+                context.append("  \(i + 1): \(lines[i])")
+            }
         }
-        for i in (lineIdx + 1)...end {
-            context.append("  \(i + 1): \(lines[i])")
+        if lineIdx + 1 <= end {
+            for i in (lineIdx + 1)...end {
+                context.append("  \(i + 1): \(lines[i])")
+            }
         }
 
         return context
@@ -188,9 +247,16 @@ package actor SearchActor {
 
     // MARK: - Spotlight search
 
-    /// Search using macOS Spotlight (Metadata Query).
-    /// Searches by filename and metadata (kind, dates, tags, etc).
-    /// Much faster than recursive scanning for indexed volumes.
+    /// Build a safe, injection-free Spotlight predicate for substring matching.
+    package static func makeSpotlightPredicate(query: String) -> NSPredicate {
+        let wildcard = "*\(query)*"
+        return NSPredicate(
+            format: "(kMDItemFSName LIKE[cd] %@) OR (kMDItemTextContent LIKE[cd] %@)",
+            wildcard,
+            wildcard
+        )
+    }
+
 #if os(macOS)
     package nonisolated func searchSpotlight(
         query: String,
@@ -203,10 +269,8 @@ package actor SearchActor {
                     return
                 }
 
-                // Build MDQuery predicate
-                let predicate = self.buildSpotlightPredicate(query: query)
                 await self.performSpotlightSearch(
-                    predicate: predicate,
+                    query: query,
                     scope: scope,
                     continuation: continuation
                 )
@@ -219,21 +283,14 @@ package actor SearchActor {
         }
     }
 
-    private nonisolated func buildSpotlightPredicate(query: String) -> String {
-        // Build predicate for filename and content matching
-        // Spotlight predicates: kMDItemFSName, kMDItemContentType, kMDItemTextContent
-        let escaped = query.replacingOccurrences(of: "\"", with: "\\\"")
-        return "(kMDItemFSName == '\(escaped)'cd || kMDItemTextContent == '\(escaped)'cd)"
-    }
-
     private func performSpotlightSearch(
-        predicate: String,
+        query: String,
         scope: URL,
         continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
     ) async {
         let session = await MainActor.run {
             SpotlightQuerySession(
-                predicate: predicate,
+                predicate: Self.makeSpotlightPredicate(query: query),
                 scope: scope,
                 continuation: continuation
             )
@@ -261,22 +318,28 @@ private final class SpotlightQuerySession: NSObject {
     private let continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
     private let notificationCenter = NotificationCenter.default
     private var resumeContinuation: CheckedContinuation<Void, Never>?
+    private var emittedPaths = Set<String>()
     private var isFinished = false
 
     init(
-        predicate: String,
+        predicate: NSPredicate,
         scope: URL,
         continuation: AsyncThrowingStream<FileEntry, Error>.Continuation
     ) {
         self.continuation = continuation
         super.init()
-        mdQuery.predicate = NSPredicate(format: predicate)
+        mdQuery.predicate = predicate
         mdQuery.searchScopes = [scope.path]
     }
 
     func run(timeout: Duration) async {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (checked: CheckedContinuation<Void, Never>) in
+                if isFinished || Task.isCancelled {
+                    isFinished = true
+                    checked.resume()
+                    return
+                }
                 resumeContinuation = checked
                 notificationCenter.addObserver(
                     self,
@@ -323,6 +386,8 @@ private final class SpotlightQuerySession: NSObject {
         for i in 0..<mdQuery.resultCount {
             guard let item = mdQuery.result(at: i) as? NSMetadataItem else { continue }
             guard let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
+            guard emittedPaths.insert(path).inserted else { continue }
+
             let url = URL(fileURLWithPath: path)
             let size = (item.value(forAttribute: kMDItemFSSize as String) as? NSNumber) ?? 0
             let modDate = (item.value(forAttribute: kMDItemContentModificationDate as String) as? Date) ?? Date()

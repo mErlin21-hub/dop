@@ -63,10 +63,28 @@ struct ButtonSlotEditSheet: View {
 
     // MARK: - Sections
 
+    private static let rowModifiers = ["", "⇧", "⌥", "⌃"]
+
+    private var keyLabel: String {
+        let mod = Self.rowModifiers[min(max(row, 0), Self.rowModifiers.count - 1)]
+        return "\(mod)F\(col + 1)"
+    }
+
+    private var canSave: Bool {
+        switch kind {
+        case .none, .pane:
+            return true
+        case .shell:
+            return !shellTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .navigate:
+            return !navigatePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Configure F\(col + 1)")
+                Text("Configure \(keyLabel)")
                     .font(.headline)
                 Text("Row \(row + 1), column \(col + 1)")
                     .font(.caption)
@@ -202,6 +220,7 @@ struct ButtonSlotEditSheet: View {
             Button("Save") { save() }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
+                .disabled(!canSave)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -224,8 +243,9 @@ struct ButtonSlotEditSheet: View {
             ("{f}", "filename"), ("{F}", "all names"),
             ("{p}", "path"),     ("{P}", "all paths"),
             ("{s}", "source"),   ("{d}", "dest"),
+            ("{v:name}", "variable"),
         ]
-        return HStack(spacing: 14) {
+        return HStack(spacing: 12) {
             ForEach(tokens, id: \.0) { token, desc in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(token)

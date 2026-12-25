@@ -633,8 +633,8 @@ parallel tracks: getting the macOS app into users' hands, and bringing the iOS/i
 app (`DOpusPad`) toward parity. Track 5A can ship independently of 5B.
 
 #### Phase 5A — Ship macOS (release track)
-- [ ] Localisation pass: translate `Resources/Localizable.xcstrings` (FR, DE, ES)
-- [ ] Audit all user-facing strings are keyed (no hardcoded literals in Views)
+- [x] Localisation pass: translate `Resources/Localizable.xcstrings` (FR, DE, ES)
+- [x] Audit all user-facing strings are keyed (no hardcoded literals in Views)
 - [x] Select Developer ID + notarization to preserve local process execution
 - [x] Configure distribution signing without sandbox or runtime-exception entitlements
 - [ ] Verify `Process` execution (git, shell, archive tools) in notarized build
@@ -663,7 +663,7 @@ support, Git status, file-type settings, and drag and drop. Remaining parity wor
 - [ ] Test coverage for iOS-specific view models and bridges
 
 #### Phase 5C — Quality (cross-cutting)
-- [ ] Expand automated tests toward `CommandEngineActor` and `WatcherActor`
+- [x] Expand automated tests toward `CommandEngineActor` and `WatcherActor`
 - [ ] Performance validation on 10k+ file directories
 - [ ] Accessibility audit (VoiceOver) on both platforms
 

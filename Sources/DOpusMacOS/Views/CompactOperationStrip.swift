@@ -14,7 +14,7 @@ struct CompactOperationStrip: View {
     private var strip: some View {
         HStack(spacing: 8) {
             // Icon + kind label
-            if let op = queue.firstRunning ?? queue.operations.first {
+            if let op = activeDisplayOperation {
                 Image(systemName: op.kind.icon)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -53,17 +53,28 @@ struct CompactOperationStrip: View {
                 .font(.system(size: 11))
                 .foregroundStyle(primaryForeground(for: op))
 
-                // Inline progress bar — always shown when running
+                // Inline progress bar — indeterminate when progress is nil (e.g. shell commands)
                 if case .running = op.state {
-                    let frac = op.progress ?? 0
-                    ProgressView(value: frac)
-                        .progressViewStyle(.linear)
-                        .frame(width: 80)
-                        .scaleEffect(x: 1, y: 0.6)
-                    Text("\(Int(frac * 100))%")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, alignment: .leading)
+                    if let frac = op.progress {
+                        ProgressView(value: frac)
+                            .progressViewStyle(.linear)
+                            .frame(width: 90)
+                            .scaleEffect(x: 1, y: 0.6)
+                        if op.totalBytes > 0 {
+                            Text("\(formatBytes(op.completedBytes)) / \(formatBytes(op.totalBytes))")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("\(Int(frac * 100))%")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                            .frame(width: 90)
+                            .scaleEffect(x: 1, y: 0.6)
+                    }
                 }
             }
 
@@ -105,6 +116,16 @@ struct CompactOperationStrip: View {
         .overlay(alignment: .top) {
             Divider()
         }
+    }
+
+    private var activeDisplayOperation: FileOperation? {
+        queue.firstRunning
+            ?? queue.operations.last(where: { if case .failed = $0.state { return true }; return false })
+            ?? queue.operations.last
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private func primaryForeground(for op: FileOperation) -> Color {

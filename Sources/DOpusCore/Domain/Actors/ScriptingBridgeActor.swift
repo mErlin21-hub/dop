@@ -16,40 +16,12 @@ package actor ScriptingBridgeActor {
             NSLocalizedDescriptionKey: "AppleScript is only supported on macOS"
         ])
 #else
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-"]
-
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-
-        process.standardInput = inputPipe
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        try process.run()
-
-        // Write script to stdin
-        if let scriptData = script.data(using: .utf8) {
-            inputPipe.fileHandleForWriting.write(scriptData)
-        }
-        inputPipe.fileHandleForWriting.closeFile()
-
-        process.waitUntilExit()
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-
-        if process.terminationStatus != 0 {
-            let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-            let errorOutput = String(data: errorData, encoding: .utf8) ?? "Unknown error"
-            throw NSError(domain: "AppleScriptError", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: errorOutput
-            ])
-        }
-
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await Self.runProcess(
+            executable: "/usr/bin/osascript",
+            arguments: ["-"],
+            stdinData: script.data(using: .utf8),
+            errorDomain: "AppleScriptError"
+        )
 #endif
     }
 
@@ -60,39 +32,12 @@ package actor ScriptingBridgeActor {
             NSLocalizedDescriptionKey: "JXA is only supported on macOS"
         ])
 #else
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-l", "JavaScript", "-"]
-
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-
-        process.standardInput = inputPipe
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        try process.run()
-
-        if let scriptData = script.data(using: .utf8) {
-            inputPipe.fileHandleForWriting.write(scriptData)
-        }
-        inputPipe.fileHandleForWriting.closeFile()
-
-        process.waitUntilExit()
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-
-        if process.terminationStatus != 0 {
-            let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-            let errorOutput = String(data: errorData, encoding: .utf8) ?? "Unknown error"
-            throw NSError(domain: "JXAError", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: errorOutput
-            ])
-        }
-
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await Self.runProcess(
+            executable: "/usr/bin/osascript",
+            arguments: ["-l", "JavaScript", "-"],
+            stdinData: script.data(using: .utf8),
+            errorDomain: "JXAError"
+        )
 #endif
     }
 
@@ -103,33 +48,99 @@ package actor ScriptingBridgeActor {
             NSLocalizedDescriptionKey: "Shell command execution is only supported on macOS"
         ])
 #else
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-c", command]
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        try process.run()
-        process.waitUntilExit()
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-
-        if process.terminationStatus != 0 {
-            let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-            let errorOutput = String(data: errorData, encoding: .utf8) ?? "Unknown error"
-            throw NSError(domain: "ShellError", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: errorOutput
-            ])
-        }
-
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await Self.runProcess(
+            executable: shell,
+            arguments: ["-c", command],
+            stdinData: nil,
+            errorDomain: "ShellError"
+        )
 #endif
     }
+
+#if os(macOS)
+    private static func runProcess(
+        executable: String,
+        arguments: [String],
+        stdinData: Data?,
+        errorDomain: String
+    ) async throws -> String {
+        final class ProcessBox: @unchecked Sendable {
+            let process = Process()
+        }
+        let box = ProcessBox()
+        box.process.executableURL = URL(fileURLWithPath: executable)
+        box.process.arguments = arguments
+
+        let inputPipe = stdinData != nil ? Pipe() : nil
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
+        if let inputPipe {
+            box.process.standardInput = inputPipe
+        }
+        box.process.standardOutput = outputPipe
+        box.process.standardError = errorPipe
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let group = DispatchGroup()
+                    final class DataBox: @unchecked Sendable { var data = Data() }
+                    let outBox = DataBox()
+                    let errBox = DataBox()
+
+                    do {
+                        try box.process.run()
+                    } catch {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+
+                    if let inputPipe, let stdinData {
+                        group.enter()
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            defer {
+                                try? inputPipe.fileHandleForWriting.close()
+                                group.leave()
+                            }
+                            try? inputPipe.fileHandleForWriting.write(contentsOf: stdinData)
+                        }
+                    }
+
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        outBox.data = outputPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        errBox.data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+
+                    box.process.waitUntilExit()
+                    group.wait()
+
+                    if box.process.terminationStatus != 0 {
+                        let errorOutput = String(data: errBox.data, encoding: .utf8) ?? "Unknown error"
+                        continuation.resume(throwing: NSError(
+                            domain: errorDomain,
+                            code: Int(box.process.terminationStatus),
+                            userInfo: [NSLocalizedDescriptionKey: errorOutput]
+                        ))
+                        return
+                    }
+
+                    let output = String(data: outBox.data, encoding: .utf8) ?? ""
+                    continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+        } onCancel: {
+            if box.process.isRunning {
+                box.process.terminate()
+            }
+        }
+    }
+#endif
 
     /// Get the sdef (AppleScript dictionary) for DOpus.
     /// This defines all scriptable commands exposed to AppleScript.

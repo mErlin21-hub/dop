@@ -9,9 +9,15 @@ struct FileListPaneView: View {
     let onActivate: () -> Void
     let onDropProviders: ([NSItemProvider]) -> Bool
     var onOpenEntry: ((FileEntry) -> Void)? = nil
+    var onExtractToOtherPane: ((URL, [ArchiveEntry]) -> Void)? = nil
+    var onExtractHere: ((URL, [ArchiveEntry]) -> Void)? = nil
+    var focusToken: Int = 0
+    var onRequestTableFocus: (() -> Void)? = nil
+    var tableViewBox: WeakViewBox? = nil
 
     @State private var lastSelectedID: String?
     @FocusState private var pathFocused: Bool
+    @State private var pathDraft: String = ""
     @State private var suggestionIndex: Int = -1
     @State private var showSearch: Bool = false
 
@@ -75,10 +81,18 @@ struct FileListPaneView: View {
                         .buttonStyle(.plain)
                         .help("Choose Folder")
 
-                        TextField("Path", text: $viewModel.pathText)
+                        TextField("Path", text: $pathDraft)
                             .textFieldStyle(.plain)
                             .font(.system(size: 12, design: .monospaced))
                             .focused($pathFocused)
+                            .onAppear {
+                                pathDraft = viewModel.pathText
+                            }
+                            .onChange(of: viewModel.pathText) { _, newPath in
+                                if !pathFocused {
+                                    pathDraft = newPath
+                                }
+                            }
                             .onSubmit {
                                 let sug = viewModel.pathSuggestions
                                 if suggestionIndex >= 0 && suggestionIndex < sug.count {
@@ -86,20 +100,29 @@ struct FileListPaneView: View {
                                 } else {
                                     viewModel.clearPathSuggestions()
                                     suggestionIndex = -1
-                                    Task { await viewModel.navigateToCurrentPathField() }
+                                    viewModel.pathText = pathDraft
+                                    pathFocused = false
+                                    Task {
+                                        await viewModel.navigateToCurrentPathField()
+                                        pathDraft = viewModel.pathText
+                                        onRequestTableFocus?()
+                                    }
                                 }
                             }
-                            .onChange(of: viewModel.pathText) {
+                            .onChange(of: pathDraft) { _, newDraft in
                                 if pathFocused {
-                                    viewModel.computePathSuggestions()
+                                    viewModel.computePathSuggestions(for: newDraft)
                                     suggestionIndex = -1
                                 }
                             }
                             .onChange(of: pathFocused) { _, focused in
                                 if !focused {
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        viewModel.clearPathSuggestions()
-                                        suggestionIndex = -1
+                                        if !pathFocused {
+                                            viewModel.clearPathSuggestions()
+                                            suggestionIndex = -1
+                                            pathDraft = viewModel.pathText
+                                        }
                                     }
                                 }
                             }
@@ -118,13 +141,22 @@ struct FileListPaneView: View {
                             .onKeyPress(.escape) {
                                 viewModel.clearPathSuggestions()
                                 suggestionIndex = -1
+                                pathDraft = viewModel.pathText
+                                pathFocused = false
+                                onRequestTableFocus?()
                                 return .handled
                             }
 
                         Button {
                             viewModel.clearPathSuggestions()
                             suggestionIndex = -1
-                            Task { await viewModel.navigateToCurrentPathField() }
+                            viewModel.pathText = pathDraft
+                            pathFocused = false
+                            Task {
+                                await viewModel.navigateToCurrentPathField()
+                                pathDraft = viewModel.pathText
+                                onRequestTableFocus?()
+                            }
                         } label: {
                             Image(systemName: "arrow.right.circle.fill")
                                 .font(.system(size: 12))
@@ -224,7 +256,6 @@ struct FileListPaneView: View {
             if showSearch {
                 Divider()
                 SearchUIView(paneVM: viewModel)
-                    .frame(height: 150)
                     .padding(.horizontal, 6)
             }
 
@@ -251,7 +282,7 @@ struct FileListPaneView: View {
                 sortOrder: $viewModel.sortDescriptors,
                 columnCustomization: $columnsStore.customization
             ) {
-                TableColumn("") { entry in
+                TableColumn("Drag") { entry in
                     if entry.isParentNavigation {
                         Color.clear
                     } else {
@@ -264,7 +295,7 @@ struct FileListPaneView: View {
                             }
                     }
                 }
-                .width(min: 20, ideal: 22, max: 26)
+                .width(min: 36, ideal: 40, max: 44)
                 .customizationID(TableColumnsStore.ColumnID.drag.rawValue)
 
                 TableColumn("Name", value: \.name) { entry in
@@ -284,7 +315,7 @@ struct FileListPaneView: View {
                             .accessibilityLabel("Parent folder")
                             .accessibilityHint("Double-tap or press Return to go up one folder.")
                         } else if entry.id == viewModel.renamingID {
-                            InlineRenameField(viewModel: viewModel)
+                            InlineRenameField(viewModel: viewModel, onFinish: { onRequestTableFocus?() })
                         } else {
                             let icon = iconInfo(for: entry)
                             HStack(spacing: 6) {
@@ -370,6 +401,7 @@ struct FileListPaneView: View {
             .contextMenu(forSelectionType: String.self) { selectedIDs in
                 rowContextMenu(for: selectedIDs)
             }
+            .background(PaneTableFocusAnchor(isActive: isActive, focusToken: focusToken, tableViewBox: tableViewBox))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
             .onChange(of: viewModel.sortDescriptors) { _, _ in
@@ -445,6 +477,18 @@ struct FileListPaneView: View {
             } label: {
                 Label("Open Parent Folder", systemImage: "arrow.turn.left.up")
             }
+        } else if viewModel.isInsideArchive, let archiveURL = viewModel.archiveURL {
+            let archiveItems = viewModel.archiveEntries(for: Set(realEntries.map(\.id)))
+            Button {
+                onExtractToOtherPane?(archiveURL, archiveItems)
+            } label: {
+                Label("Extract to Other Pane", systemImage: "arrow.up.bin")
+            }
+            Button {
+                onExtractHere?(archiveURL, archiveItems)
+            } label: {
+                Label("Extract Here", systemImage: "archivebox")
+            }
         } else if realEntries.count == 1, let entry = realEntries.first {
             if entry.isDirectory {
                 Button {
@@ -456,6 +500,27 @@ struct FileListPaneView: View {
                     FavoritesStore.shared.add(path: entry.url.path)
                 } label: {
                     Label("Add to Favorites", systemImage: "star")
+                }
+            } else if viewModel.isArchive(entry) {
+                Button {
+                    open(entry)
+                } label: {
+                    Label("Browse Archive", systemImage: "archivebox")
+                }
+                Button {
+                    onExtractToOtherPane?(entry.url, [])
+                } label: {
+                    Label("Extract to Other Pane", systemImage: "arrow.up.bin")
+                }
+                Button {
+                    onExtractHere?(entry.url, [])
+                } label: {
+                    Label("Extract Here", systemImage: "tray.and.arrow.down")
+                }
+                Button {
+                    quickLook(entry)
+                } label: {
+                    Label("Quick Look", systemImage: "eye")
                 }
             } else {
                 Button {
@@ -643,14 +708,14 @@ struct FileListPaneView: View {
         if confirmMoveToTrash {
             let alert = NSAlert()
             if entries.count == 1, let single = entries.first {
-                alert.messageText = "Move \(single.name) to Trash?"
+                alert.messageText = String(localized: "Move \"\(single.name)\" to Trash?")
             } else {
-                alert.messageText = "Move \(entries.count) items to Trash?"
+                alert.messageText = String(localized: "Move \(entries.count) items to Trash?")
             }
-            alert.informativeText = "You can restore them later from Trash."
+            alert.informativeText = String(localized: "You can restore them later from Trash.")
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "Move to Trash")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Move to Trash"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
 
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
@@ -662,28 +727,91 @@ struct FileListPaneView: View {
         guard !entries.isEmpty else { return }
         let alert = NSAlert()
         if entries.count == 1, let single = entries.first {
-            alert.messageText = "Delete \"\(single.name)\" permanently?"
+            alert.messageText = String(localized: "Delete \"\(single.name)\" permanently?")
         } else {
-            alert.messageText = "Delete \(entries.count) items permanently?"
+            alert.messageText = String(localized: "Delete \(entries.count) items permanently?")
         }
-        alert.informativeText = "This cannot be undone. Items will bypass the Trash and be removed immediately."
+        alert.informativeText = String(localized: "This cannot be undone. Items will bypass the Trash and be removed immediately.")
         alert.alertStyle = .critical
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Delete"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task { await viewModel.deletePermanently(entries) }
     }
 
     private func applyCompletion(_ chosen: String) {
-        viewModel.pathText = chosen
+        pathDraft = chosen
         suggestionIndex = -1
         if chosen.hasSuffix("/") {
-            viewModel.computePathSuggestions()
+            viewModel.computePathSuggestions(for: chosen)
         } else {
             viewModel.clearPathSuggestions()
-            Task { await viewModel.navigateToCurrentPathField() }
+            viewModel.pathText = chosen
+            pathFocused = false
+            Task {
+                await viewModel.navigateToCurrentPathField()
+                pathDraft = viewModel.pathText
+                onRequestTableFocus?()
+            }
         }
+    }
+}
+
+// MARK: - AppKit first-responder handoff for pane Table
+
+private struct PaneTableFocusAnchor: NSViewRepresentable {
+    let isActive: Bool
+    let focusToken: Int
+    let tableViewBox: WeakViewBox?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let shouldFocus = isActive && context.coordinator.lastAppliedToken != focusToken
+        if shouldFocus {
+            context.coordinator.lastAppliedToken = focusToken
+        }
+        let needsTableRef = tableViewBox?.view == nil
+        guard shouldFocus || needsTableRef else { return }
+        DispatchQueue.main.async {
+            guard let window = nsView.window,
+                  let contentView = window.contentView else { return }
+            let anchorRect = nsView.convert(nsView.bounds, to: nil)
+            let center = NSPoint(x: anchorRect.midX, y: anchorRect.midY)
+            guard let table = findTableView(in: contentView, containingWindowPoint: center) else { return }
+            tableViewBox?.view = table
+            if shouldFocus && window.firstResponder !== table {
+                window.makeFirstResponder(table)
+            }
+        }
+    }
+
+    @MainActor
+    private func findTableView(in root: NSView, containingWindowPoint point: NSPoint) -> NSTableView? {
+        if let table = root as? NSTableView {
+            let container = table.enclosingScrollView ?? table
+            let frameInWindow = container.convert(container.bounds, to: nil)
+            if frameInWindow.contains(point) {
+                return table
+            }
+        }
+        for subview in root.subviews {
+            if let match = findTableView(in: subview, containingWindowPoint: point) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    final class Coordinator {
+        var lastAppliedToken: Int = -1
     }
 }
 
@@ -719,17 +847,36 @@ private struct NavIconButton: View {
 
 private struct InlineRenameField: View {
     @ObservedObject var viewModel: PaneViewModel
+    var onFinish: () -> Void = {}
     @FocusState private var focused: Bool
+    @State private var hasAppeared = false
 
     var body: some View {
         TextField("", text: $viewModel.renameText)
             .focused($focused)
-            .onSubmit { Task { await viewModel.commitInlineRename() } }
+            .onSubmit {
+                Task {
+                    await viewModel.commitInlineRename()
+                    onFinish()
+                }
+            }
             .onKeyPress(.escape) {
                 viewModel.cancelInlineRename()
+                onFinish()
                 return .handled
             }
-            .onAppear { focused = true }
+            .onChange(of: focused) { _, isFocused in
+                if hasAppeared && !isFocused && viewModel.renamingID != nil {
+                    viewModel.cancelInlineRename()
+                    onFinish()
+                }
+            }
+            .onAppear {
+                focused = true
+                DispatchQueue.main.async {
+                    hasAppeared = true
+                }
+            }
     }
 }
 
@@ -750,10 +897,12 @@ private struct PathCompletionList: View {
 
     var body: some View {
         let capped = Array(suggestions.prefix(10))
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(0 ..< capped.count, id: \.self) { idx in
-                CompletionRow(path: capped[idx], isSelected: idx == selectedIndex)
-                    .onTapGesture { onSelect(capped[idx]) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0 ..< capped.count, id: \.self) { idx in
+                    CompletionRow(path: capped[idx], isSelected: idx == selectedIndex)
+                        .onTapGesture { onSelect(capped[idx]) }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: 200, alignment: .topLeading)

@@ -13,9 +13,8 @@ extension Color {
     init?(hex: String) {
         var str = hex
         if str.hasPrefix("#") { str = String(str.dropFirst()) }
-        guard str.count == 6 || str.count == 8 else { return nil }
-        var value: UInt64 = 0
-        guard Scanner(string: str).scanHexInt64(&value) else { return nil }
+        guard str.count == 6 || str.count == 8,
+              let value = UInt64(str, radix: 16) else { return nil }
         if str.count == 6 {
             self = Color(
                 red:   Double((value >> 16) & 0xFF) / 255,
@@ -35,9 +34,9 @@ extension Color {
     /// Return a "#RRGGBB" string (ignores opacity).
     func hexString() -> String? {
         guard let ns = NSColor(self).usingColorSpace(.sRGB) else { return nil }
-        let r = Int((ns.redComponent   * 255).rounded())
-        let g = Int((ns.greenComponent * 255).rounded())
-        let b = Int((ns.blueComponent  * 255).rounded())
+        let r = min(255, max(0, Int((ns.redComponent   * 255).rounded())))
+        let g = min(255, max(0, Int((ns.greenComponent * 255).rounded())))
+        let b = min(255, max(0, Int((ns.blueComponent  * 255).rounded())))
         return String(format: "#%02X%02X%02X", r, g, b)
     }
 }
@@ -70,6 +69,55 @@ final class ButtonBarStore: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.load() }
         }
+    }
+
+    // MARK: - Lookup
+
+    /// Maps F1–F10 (row 0), ⇧F1–F10 (row 1), ⌥F1–F10 (row 2), and ⌃F1–F10 (row 3)
+    /// to the corresponding configured button bar command.
+    func userCommand(for event: NSEvent) -> UserCommand? {
+        guard let (row, col) = slotCoord(for: event) else { return nil }
+        return rows[row][col].userCommand
+    }
+
+    /// Returns true when the event matches a button bar slot whose configuration
+    /// differs from the shipping default.
+    func isCustomizedSlot(for event: NSEvent) -> Bool {
+        guard let (row, col) = slotCoord(for: event) else { return false }
+        let defaults = Self.defaultSlots()
+        guard defaults.indices.contains(row), defaults[row].indices.contains(col) else { return false }
+        let cur = rows[row][col]
+        let def = defaults[row][col]
+        return cur.kind != def.kind
+            || cur.label != def.label
+            || cur.paneCommandRaw != def.paneCommandRaw
+            || cur.shellTemplate != def.shellTemplate
+            || cur.openInTerminal != def.openInTerminal
+            || cur.navigatePath != def.navigatePath
+            || cur.colorHex != def.colorHex
+    }
+
+    private func slotCoord(for event: NSEvent) -> (row: Int, col: Int)? {
+        guard let col = ButtonBarDefaults.columnIndex(forKeyCode: event.keyCode) else { return nil }
+        let mods = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting([.function, .numericPad, .capsLock])
+
+        let row: Int
+        if mods.isEmpty {
+            row = 0
+        } else if mods == .shift {
+            row = 1
+        } else if mods == .option {
+            row = 2
+        } else if mods == .control {
+            row = 3
+        } else {
+            return nil
+        }
+
+        guard rows.indices.contains(row), rows[row].indices.contains(col) else { return nil }
+        return (row, col)
     }
 
     // MARK: - Mutations

@@ -113,7 +113,7 @@ Create a cask formula:
 
 ```ruby
 cask "dopus" do
-  version "0.6.1"
+  version "0.7.0"
   sha256 "abc123..."
   
   url "https://github.com/rvandlik21/dop/releases/download/v#{version}/DOpus.dmg"

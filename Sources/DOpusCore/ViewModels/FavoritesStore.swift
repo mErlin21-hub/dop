@@ -27,10 +27,11 @@ package final class FavoritesStore: ObservableObject {
     }
 
     package func add(path: String) {
-        guard !favorites.contains(where: { $0.path == path }) else { return }
-        let raw = URL(fileURLWithPath: path).lastPathComponent
-        let name = raw.isEmpty ? path : raw
-        favorites.append(Favorite(name: name, path: path))
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        guard !favorites.contains(where: { $0.path == standardized }) else { return }
+        let raw = URL(fileURLWithPath: standardized).lastPathComponent
+        let name = raw.isEmpty ? standardized : raw
+        favorites.append(Favorite(name: name, path: standardized))
         save()
     }
 
@@ -52,7 +53,8 @@ package final class FavoritesStore: ObservableObject {
             .filter { !source.contains($0.offset) }
             .map { $0.element }
         let adjustedDest = destination - source.filter { $0 < destination }.count
-        result.insert(contentsOf: moving, at: min(adjustedDest, result.count))
+        let clampedDest = max(0, min(adjustedDest, result.count))
+        result.insert(contentsOf: moving, at: clampedDest)
         favorites = result
         save()
     }
@@ -64,7 +66,10 @@ package final class FavoritesStore: ObservableObject {
 
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: udKey),
-              let loaded = try? JSONDecoder().decode([Favorite].self, from: data) else { return }
+              let loaded = try? JSONDecoder().decode([Favorite].self, from: data) else {
+            favorites = []
+            return
+        }
         favorites = loaded
     }
 }

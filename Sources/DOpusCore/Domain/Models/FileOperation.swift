@@ -70,6 +70,8 @@ package struct FileOperation: Identifiable, Sendable {
     package var currentItem: String      // file currently being processed
     package var completedItems: Int
     package var totalItems: Int
+    package var completedBytes: Int64
+    package var totalBytes: Int64
     package var output: [String]         // stdout/stderr lines for shell commands
     package var startedAt: Date?
     package var completedAt: Date?
@@ -83,6 +85,8 @@ package struct FileOperation: Identifiable, Sendable {
         self.currentItem = ""
         self.completedItems = 0
         self.totalItems = 0
+        self.completedBytes = 0
+        self.totalBytes = 0
         self.output = []
         self.startedAt = nil
         self.completedAt = nil

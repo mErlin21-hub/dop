@@ -389,6 +389,104 @@ final class DOpusTests: XCTestCase {
         XCTAssertEqual(queue.firstRunning?.id, r1.id)
     }
 
+    // MARK: - Streaming progress & safety regressions
+
+    func testCopyLargeFileEmitsIncrementalByteProgress() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "large-copy")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let size = 5 * 1024 * 1024 // 5 MB (multiple 1 MB chunks)
+        let payload = Data(repeating: 0xAB, count: size)
+        let srcFile = src.appendingPathComponent("big.bin")
+        try payload.write(to: srcFile)
+
+        var updates: [CopyProgress] = []
+        let stream = await fs.copyItems([srcFile], to: dst, policy: .overwrite)
+        for try await update in stream {
+            updates.append(update)
+        }
+
+        XCTAssertGreaterThan(updates.count, 1, "Expected incremental progress updates for a 5 MB file")
+        XCTAssertTrue(
+            updates.contains { $0.completedBytes > 0 && $0.completedBytes < Int64(size) },
+            "Expected at least one intermediate byte-level progress update"
+        )
+        XCTAssertEqual(updates.last?.completedBytes, Int64(size))
+        XCTAssertEqual(updates.last?.totalBytes, Int64(size))
+        XCTAssertEqual(updates.last?.fraction, 1.0)
+        XCTAssertEqual(try Data(contentsOf: dst.appendingPathComponent("big.bin")), payload)
+    }
+
+    func testCopyDirectoryEmitsRecursiveProgress() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "dir-copy")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let folder = src.appendingPathComponent("bundle", isDirectory: true)
+        let nested = folder.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data("first-file".utf8).write(to: folder.appendingPathComponent("one.txt"))
+        try Data("second-file".utf8).write(to: nested.appendingPathComponent("two.txt"))
+
+        var updates: [CopyProgress] = []
+        let stream = await fs.copyItems([folder], to: dst, policy: .overwrite)
+        for try await update in stream {
+            updates.append(update)
+        }
+
+        XCTAssertEqual(updates.last?.totalItems, 2)
+        XCTAssertEqual(updates.last?.completedItems, 2)
+        XCTAssertEqual(updates.last?.fraction, 1.0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("bundle/one.txt").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("bundle/nested/two.txt").path))
+    }
+
+    func testOverwritePreservesExistingDestinationOnSourceError() async throws {
+        let fs = FileSystemActor()
+        let (root, src, dst) = try makeSourceAndDestinationRoot(prefix: "atomic-overwrite")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let missingSrc = src.appendingPathComponent("file.txt")
+        let dstFile = dst.appendingPathComponent("file.txt")
+        try Data("important-data".utf8).write(to: dstFile)
+
+        let stream = await fs.copyItems([missingSrc], to: dst, policy: .overwrite)
+        do {
+            for try await _ in stream { }
+            XCTFail("Expected sourceMissing error")
+        } catch {
+            // expected
+        }
+
+        XCTAssertEqual(try String(contentsOf: dstFile, encoding: .utf8), "important-data")
+    }
+
+    func testSymlinkSamePathRejectedWithoutDeletingSource() async throws {
+        let fs = FileSystemActor()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dopus-test-symlink-same-\(UUID().uuidString)", isDirectory: true)
+        let realDir = root.appendingPathComponent("real", isDirectory: true)
+        let linkDir = root.appendingPathComponent("link", isDirectory: true)
+        try FileManager.default.createDirectory(at: realDir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: linkDir, withDestinationURL: realDir)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let file = realDir.appendingPathComponent("keepme.txt")
+        try Data("safe".utf8).write(to: file)
+
+        let stream = await fs.copyItems([file], to: linkDir, policy: .overwrite)
+        do {
+            for try await _ in stream { }
+            XCTFail("Expected sameSourceAndDestination error through symlink")
+        } catch {
+            // expected
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "safe")
+    }
+
     // MARK: - Helpers
 
     private func makeSourceAndDestinationRoot(prefix: String) throws -> (URL, URL, URL) {

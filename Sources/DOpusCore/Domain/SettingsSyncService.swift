@@ -9,6 +9,7 @@ import OSLog
 package struct SyncedSettings: Codable {
     package var showFavorites: Bool = true
     package var foldersFirst: Bool = true
+    package var showGitStatus: Bool = true
     package var showOperationLog: Bool = true
     package var showSystemStatusFooter: Bool = true
     package var showSelectedSummary: Bool = true
@@ -20,24 +21,29 @@ package struct SyncedSettings: Codable {
     package var buttonBarSlots: [[ButtonSlot]] = []
     package var shellVariables: [String: String] = [:]
     package var fileTypeRules: [FileTypeRule] = []
+    package var keyBindingsData: Data? = nil
+    package var tableColumnCustomizationData: Data? = nil
 }
 
 extension SyncedSettings {
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        showFavorites          = try container.decodeIfPresent(Bool.self, forKey: .showFavorites) ?? true
-        foldersFirst           = try container.decodeIfPresent(Bool.self, forKey: .foldersFirst) ?? true
-        showOperationLog       = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
-        showSystemStatusFooter = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
-        showSelectedSummary    = try container.decodeIfPresent(Bool.self, forKey: .showSelectedSummary) ?? true
-        defaultConflictPolicy  = try container.decodeIfPresent(String.self, forKey: .defaultConflictPolicy) ?? ConflictPolicy.ask.rawValue
-        confirmMoveToTrash     = try container.decodeIfPresent(Bool.self, forKey: .confirmMoveToTrash) ?? true
-        enableDebugOnLaunch    = try container.decodeIfPresent(Bool.self, forKey: .enableDebugOnLaunch) ?? false
-        buttonBarRows          = try container.decodeIfPresent(Int.self, forKey: .buttonBarRows) ?? 4
-        favorites              = try container.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
-        buttonBarSlots         = try container.decodeIfPresent([[ButtonSlot]].self, forKey: .buttonBarSlots) ?? []
-        shellVariables         = try container.decodeIfPresent([String: String].self, forKey: .shellVariables) ?? [:]
-        fileTypeRules          = try container.decodeIfPresent([FileTypeRule].self, forKey: .fileTypeRules) ?? []
+        showFavorites                = try container.decodeIfPresent(Bool.self, forKey: .showFavorites) ?? true
+        foldersFirst                 = try container.decodeIfPresent(Bool.self, forKey: .foldersFirst) ?? true
+        showGitStatus                = try container.decodeIfPresent(Bool.self, forKey: .showGitStatus) ?? true
+        showOperationLog             = try container.decodeIfPresent(Bool.self, forKey: .showOperationLog) ?? true
+        showSystemStatusFooter       = try container.decodeIfPresent(Bool.self, forKey: .showSystemStatusFooter) ?? true
+        showSelectedSummary          = try container.decodeIfPresent(Bool.self, forKey: .showSelectedSummary) ?? true
+        defaultConflictPolicy        = try container.decodeIfPresent(String.self, forKey: .defaultConflictPolicy) ?? ConflictPolicy.ask.rawValue
+        confirmMoveToTrash           = try container.decodeIfPresent(Bool.self, forKey: .confirmMoveToTrash) ?? true
+        enableDebugOnLaunch          = try container.decodeIfPresent(Bool.self, forKey: .enableDebugOnLaunch) ?? false
+        buttonBarRows                = try container.decodeIfPresent(Int.self, forKey: .buttonBarRows) ?? 4
+        favorites                    = try container.decodeIfPresent([Favorite].self, forKey: .favorites) ?? []
+        buttonBarSlots               = try container.decodeIfPresent([[ButtonSlot]].self, forKey: .buttonBarSlots) ?? []
+        shellVariables               = try container.decodeIfPresent([String: String].self, forKey: .shellVariables) ?? [:]
+        fileTypeRules                = try container.decodeIfPresent([FileTypeRule].self, forKey: .fileTypeRules) ?? []
+        keyBindingsData              = try container.decodeIfPresent(Data.self, forKey: .keyBindingsData)
+        tableColumnCustomizationData = try container.decodeIfPresent(Data.self, forKey: .tableColumnCustomizationData)
     }
 }
 
@@ -50,26 +56,30 @@ package extension SyncedSettings {
         let fileRules = ud.data(forKey: "settings.fileTypeRules")
             .flatMap { try? JSONDecoder().decode([FileTypeRule].self, from: $0) } ?? []
         return SyncedSettings(
-            showFavorites:          ud.object(forKey: "settings.showFavorites")          as? Bool   ?? true,
-            foldersFirst:           ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
-            showOperationLog:       ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
-            showSystemStatusFooter: ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
-            showSelectedSummary:    ud.object(forKey: "settings.showSelectedSummary")    as? Bool   ?? true,
-            defaultConflictPolicy:  ud.string(forKey:  "settings.defaultConflictPolicy")            ?? ConflictPolicy.ask.rawValue,
-            confirmMoveToTrash:     ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
-            enableDebugOnLaunch:    ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
-            buttonBarRows:          ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
-            favorites:              favs,
-            buttonBarSlots:         (ud.data(forKey: "settings.buttonBarSlots")
-                                        .flatMap { try? JSONDecoder().decode([[ButtonSlot]].self, from: $0) }) ?? [],
-            shellVariables:         shellVars,
-            fileTypeRules:          fileRules
+            showFavorites:                ud.object(forKey: "settings.showFavorites")          as? Bool   ?? true,
+            foldersFirst:                 ud.object(forKey: "settings.foldersFirst")           as? Bool   ?? true,
+            showGitStatus:                ud.object(forKey: "settings.showGitStatus")          as? Bool   ?? true,
+            showOperationLog:             ud.object(forKey: "settings.showOperationLog")       as? Bool   ?? true,
+            showSystemStatusFooter:       ud.object(forKey: "settings.showSystemStatusFooter") as? Bool   ?? true,
+            showSelectedSummary:          ud.object(forKey: "settings.showSelectedSummary")    as? Bool   ?? true,
+            defaultConflictPolicy:        ud.string(forKey:  "settings.defaultConflictPolicy")            ?? ConflictPolicy.ask.rawValue,
+            confirmMoveToTrash:           ud.object(forKey: "settings.confirmMoveToTrash")     as? Bool   ?? true,
+            enableDebugOnLaunch:          ud.object(forKey: "settings.enableDebugOnLaunch")    as? Bool   ?? false,
+            buttonBarRows:                ud.object(forKey: "settings.buttonBarRows")          as? Int    ?? 4,
+            favorites:                    favs,
+            buttonBarSlots:               (ud.data(forKey: "settings.buttonBarSlots")
+                                              .flatMap { try? JSONDecoder().decode([[ButtonSlot]].self, from: $0) }) ?? [],
+            shellVariables:               shellVars,
+            fileTypeRules:                fileRules,
+            keyBindingsData:              ud.data(forKey: "settings.keyBindings"),
+            tableColumnCustomizationData: ud.data(forKey: "settings.tableColumnCustomization")
         )
     }
 
     func applyToDefaults(_ ud: UserDefaults = .standard) {
         ud.set(showFavorites,          forKey: "settings.showFavorites")
         ud.set(foldersFirst,           forKey: "settings.foldersFirst")
+        ud.set(showGitStatus,          forKey: "settings.showGitStatus")
         ud.set(showOperationLog,       forKey: "settings.showOperationLog")
         ud.set(showSystemStatusFooter, forKey: "settings.showSystemStatusFooter")
         ud.set(showSelectedSummary,    forKey: "settings.showSelectedSummary")
@@ -89,6 +99,16 @@ package extension SyncedSettings {
         }
         if let data = try? JSONEncoder().encode(fileTypeRules) {
             ud.set(data, forKey: "settings.fileTypeRules")
+        }
+        if let keyBindingsData {
+            ud.set(keyBindingsData, forKey: "settings.keyBindings")
+        } else {
+            ud.removeObject(forKey: "settings.keyBindings")
+        }
+        if let tableColumnCustomizationData {
+            ud.set(tableColumnCustomizationData, forKey: "settings.tableColumnCustomization")
+        } else {
+            ud.removeObject(forKey: "settings.tableColumnCustomization")
         }
     }
 }
@@ -121,6 +141,8 @@ package final class SettingsSyncService {
     private let defaults = UserDefaults.standard
     private var watchSource: (any DispatchSourceFileSystemObject)?
     private var notificationObserver: (any NSObjectProtocol)?
+    private var exportDebounceTask: Task<Void, Never>?
+    private var lastSyncedPayload: Data?
     /// Prevents an import from immediately triggering a re-export back to cloud.
     private var isApplyingCloudChanges = false
 
@@ -129,6 +151,7 @@ package final class SettingsSyncService {
     // MARK: - Public API
 
     package func startSync() {
+        stopSync()
         if cloudURL == nil {
             Logger.sync.warning("iCloud Drive not available — settings sync disabled")
         } else {
@@ -143,11 +166,15 @@ package final class SettingsSyncService {
             object: defaults,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.exportToCloud() }
+            Task { @MainActor [weak self] in
+                self?.scheduleExportToCloud()
+            }
         }
     }
 
     package func stopSync() {
+        exportDebounceTask?.cancel()
+        exportDebounceTask = nil
         watchSource?.cancel()
         watchSource = nil
         if let obs = notificationObserver {
@@ -156,23 +183,40 @@ package final class SettingsSyncService {
         }
     }
 
+    private func scheduleExportToCloud() {
+        guard !isApplyingCloudChanges else { return }
+        exportDebounceTask?.cancel()
+        exportDebounceTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.exportToCloud()
+        }
+    }
+
+    private func encodeSnapshot(_ snapshot: SyncedSettings) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(snapshot)
+    }
+
     // MARK: - Export
 
     package func exportToCloud() {
         guard !isApplyingCloudChanges, let url = cloudURL else { return }
         ensureCloudDirectory()
         let snapshot = SyncedSettings.fromDefaults(defaults)
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        // Write as pretty-printed JSON so it's human-readable in iCloud Drive.
-        let output: Data
-        if let obj = try? JSONSerialization.jsonObject(with: data),
-           let pretty = try? JSONSerialization.data(withJSONObject: obj, options: .prettyPrinted) {
-            output = pretty
-        } else {
-            output = data
-        }
+        guard let output = encodeSnapshot(snapshot) else { return }
+        guard output != lastSyncedPayload else { return }
         do {
             try output.write(to: url, options: .atomic)
+            lastSyncedPayload = output
+            if let writtenMod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                defaults.set(writtenMod, forKey: "_dopus.lastCloudImport")
+            }
             Logger.sync.info("exported settings → \(url.lastPathComponent, privacy: .public)")
         } catch {
             Logger.sync.error("export failed: \(error.localizedDescription, privacy: .public)")
@@ -187,6 +231,10 @@ package final class SettingsSyncService {
               let snapshot = try? JSONDecoder().decode(SyncedSettings.self, from: cloudData)
         else { return }
 
+        if let normalized = encodeSnapshot(snapshot), normalized == lastSyncedPayload {
+            return
+        }
+
         let cloudMod  = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                             .contentModificationDate ?? .distantPast
         let lastImport = defaults.object(forKey: "_dopus.lastCloudImport") as? Date ?? .distantPast
@@ -198,12 +246,11 @@ package final class SettingsSyncService {
         Logger.sync.info("importing settings from cloud (modified \(cloudMod, privacy: .public))")
 
         isApplyingCloudChanges = true
+        lastSyncedPayload = encodeSnapshot(snapshot)
         snapshot.applyToDefaults(defaults)
-        defaults.set(Date(), forKey: "_dopus.lastCloudImport")
+        defaults.set(cloudMod, forKey: "_dopus.lastCloudImport")
         NotificationCenter.default.post(name: .dopusCloudSettingsDidChange, object: nil)
-        // Reset the guard after all synchronous run-loop work triggered by the
-        // set() calls above has completed.
-        Task { [weak self] in self?.isApplyingCloudChanges = false }
+        isApplyingCloudChanges = false
     }
 
     // MARK: - Cloud file URL

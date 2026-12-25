@@ -152,10 +152,11 @@ private struct GettingStartedSection: View {
 
             HelpBody(text: "DOpus is a dual-pane file manager for macOS. Each pane shows an independent directory listing. You work in the Active pane — all operations (copy, move, rename, delete) apply there.")
 
-            HelpH2(text: "The two panes")
-            HelpBullet(text: "The active pane is highlighted with an accent border and an \"Active\" badge.")
+            HelpH2(text: "The two panes & tabs")
+            HelpBullet(text: "The active pane is highlighted with an accent border.")
             HelpBullet(text: "Press Tab to switch the active pane without using the mouse.")
             HelpBullet(text: "Single-click a row to select it. Hold ⌘ or ⇧ to extend the selection.")
+            HelpBullet(text: "Use ⌘T to open a new tab, ⌘W to close the active tab, and ⌘1–9 to switch tabs.")
 
             HelpH2(text: "Navigating")
             HelpBullet(text: "Double-click a folder to navigate into it. Double-click a file to open it.")
@@ -165,6 +166,7 @@ private struct GettingStartedSection: View {
 
             HelpH2(text: "Transferring files")
             HelpBullet(text: "Select items in the active pane, then press F5 (copy) or F6 (move) to transfer them to the other pane.")
+            HelpBullet(text: "The 4-row button bar maps to F1–F10, ⇧F1–F10, ⌥F1–F10, and ⌃F1–F10. Right-click any button to customise it.")
             HelpBullet(text: "Drag files between panes or from Finder — drops are always a copy operation.")
 
             HelpH2(text: "Quick tips")
@@ -223,9 +225,12 @@ private struct ShortcutsSection: View {
             VStack(spacing: 0) {
                 ForEach([
                     ("Switch active pane", "Tab"),
-                    ("Toggle Quick Look", "Space  (also via Shortcuts)"),
-                    ("Open Settings",     "⌘,"),
-                    ("Open Help",         "⌘⇧/"),
+                    ("New / close tab",    "⌘T / ⌘W"),
+                    ("Switch tab 1–9",     "⌘1–9"),
+                    ("Cancel transfer",    "Esc"),
+                    ("Toggle Quick Look",  "Space  (also via Shortcuts)"),
+                    ("Open Settings",      "⌘,"),
+                    ("Open Help",          "⌘⇧/"),
                 ], id: \.0) { label, key in
                     HStack {
                         Text(label).font(.body).frame(maxWidth: .infinity, alignment: .leading)
@@ -258,14 +263,14 @@ private struct NavigationSection: View {
             HelpTitle(text: "Navigation")
 
             HelpH2(text: "Address bar")
-            HelpBullet(text: "Type any absolute path and press ↩ to navigate there immediately.")
-            HelpBullet(text: "The Load button also confirms the path if you prefer the mouse.")
+            HelpBullet(text: "Type any absolute or ~-relative path and press ↩ to navigate there immediately.")
+            HelpBullet(text: "Press Esc to cancel editing and restore the current path.")
+            HelpBullet(text: "Click the arrow button on the right side of the path bar if you prefer the mouse.")
 
             HelpH2(text: "Toolbar buttons")
             HelpBullet(text: "← → jump backward/forward through history for the active pane.")
-            HelpBullet(text: "↑ moves to the parent directory.")
+            HelpBullet(text: "↑ moves to the parent directory (you can also double-click or press ↩ on the pinned '..' row).")
             HelpBullet(text: "Folder icon opens a system folder picker.")
-            HelpBullet(text: "→↵ opens the selected folder in the pane.")
 
             HelpH2(text: "Keyboard navigation")
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -289,9 +294,9 @@ private struct NavigationSection: View {
             HelpBullet(text: "The Quick filter box (below the toolbar) filters rows by name or kind in real time.")
             HelpBullet(text: "The row count (left of footer) updates to show filtered / total.")
 
-            HelpH2(text: "Sort")
-            HelpBullet(text: "Use the Sort picker to sort by Name, Kind, Size, or Modified.")
-            HelpBullet(text: "The ↑ / ↓ toggle button reverses sort order.")
+            HelpH2(text: "Columns & sorting")
+            HelpBullet(text: "Click any column header (Name, Kind, Size, Modified, Created, Extension, Permissions) to sort or reverse sort order.")
+            HelpBullet(text: "Right-click a column header to show/hide columns, drag headers to reorder them, or manage them in Settings → Appearance.")
         }
     }
 }
@@ -310,8 +315,8 @@ private struct FileOperationsSection: View {
             HelpTitle(text: "File Operations")
 
             HelpH2(text: "Rename  (\(binding(.rename)))")
-            HelpBullet(text: "Select an item and press the rename key (or right-click → Rename…).")
-            HelpBullet(text: "Enter the new name in the dialog and press Return.")
+            HelpBullet(text: "Select an item and press the rename key (or right-click → Rename) to rename inline.")
+            HelpBullet(text: "Type the new name and press ↩ to save, or press Esc / click away to cancel.")
 
             HelpH2(text: "New Folder  (\(binding(.newFolder)))")
             HelpBullet(text: "Creates a new subfolder inside the current directory of the active pane.")
@@ -374,8 +379,7 @@ private struct TransfersSection: View {
             HelpBullet(text: "Rename — the incoming file is renamed with a numeric suffix, e.g. file (1).txt.")
 
             HelpH2(text: "Changing the default policy")
-            HelpBullet(text: "Use the Conflicts picker in the bottom toolbar to change the policy for the current session.")
-            HelpBullet(text: "Set a permanent default in Settings → Transfers.")
+            HelpBullet(text: "Set a permanent default conflict policy in Settings → Transfers.")
 
             HelpH2(text: "Progress & cancellation")
             HelpBullet(text: "A progress bar appears at the bottom during any transfer.")

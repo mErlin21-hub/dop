@@ -9,6 +9,7 @@ This page is optimized for coding agents to reduce search time.
 - macOS pane UI: `Sources/DOpusMacOS/Views/FileListPaneView.swift`
 - macOS button bar: `Sources/DOpusMacOS/Views/ButtonBarView.swift`
 - macOS settings: `Sources/DOpusMacOS/Views/SettingsView.swift`
+- macOS network browser: `Sources/DOpusMacOS/Views/NetworkBrowserView.swift`, `Sources/DOpusMacOS/ViewModels/NetworkBrowserViewModel.swift`, `Sources/DOpusCore/Domain/NetworkURLHelper.swift`
 - iPadOS app entry: `Sources/DOpusPad/DOpusPad.swift`
 - iPadOS shell: `Sources/DOpusPad/Views/PadRootView.swift`
 
@@ -52,9 +53,16 @@ This page is optimized for coding agents to reduce search time.
   - `CoreFileTypeRulesStoreTests.swift`
   - `CoreShellVariablesStoreTests.swift`
   - `DebugRuntimeTests.swift`
+  - `FileEntryMetadataTests.swift`
+  - `FileTypeMatcherTests.swift`
   - `GitStatusActorTests.swift`
+  - `NetworkURLHelperTests.swift`
+  - `OperationsQueueTests.swift`
   - `ParameterExpanderTests.swift`
+  - `ParentNavigationTests.swift`
   - `SearchActorTests.swift`
+  - `TabbedPaneTests.swift`
+  - `WatcherActorTests.swift`
 
 ## Expected Invariants
 

@@ -17,6 +17,8 @@ final class GitStatusActorTests: XCTestCase {
         XCTAssertEqual(GitStatusActor.status(forCode: "UU"), .conflicted)
         XCTAssertEqual(GitStatusActor.status(forCode: "AU"), .conflicted)
         XCTAssertEqual(GitStatusActor.status(forCode: "UD"), .conflicted)
+        XCTAssertEqual(GitStatusActor.status(forCode: "AA"), .conflicted)
+        XCTAssertEqual(GitStatusActor.status(forCode: "DD"), .conflicted)
     }
 
     func testStaged() {
@@ -74,5 +76,25 @@ final class GitStatusActorTests: XCTestCase {
         XCTAssertTrue(statuses.isEmpty)
         let isRepo = await actor.isRepository(tempDir)
         XCTAssertFalse(isRepo)
+    }
+
+    func testParsePorcelainZHandlesSpacesUnicodeAndRenames() {
+        let root = URL(fileURLWithPath: "/tmp/repo")
+        var raw = Data()
+        raw.append(contentsOf: "?? file with spaces.txt".utf8)
+        raw.append(0)
+        raw.append(contentsOf: "?? café.md".utf8)
+        raw.append(0)
+        raw.append(contentsOf: "R  new name.txt".utf8)
+        raw.append(0)
+        raw.append(contentsOf: "old name.txt".utf8)
+        raw.append(0)
+
+        let statuses = GitStatusActor.parsePorcelainZ(raw, repoRoot: root)
+        let canonRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        XCTAssertEqual(statuses[canonRoot.appendingPathComponent("file with spaces.txt")], .untracked)
+        XCTAssertEqual(statuses[canonRoot.appendingPathComponent("café.md")], .untracked)
+        XCTAssertEqual(statuses[canonRoot.appendingPathComponent("new name.txt")], .renamed)
+        XCTAssertNil(statuses[canonRoot.appendingPathComponent("old name.txt")])
     }
 }

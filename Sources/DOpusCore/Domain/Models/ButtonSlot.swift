@@ -65,6 +65,14 @@ package enum ButtonBarDefaults {
     package static let rowCount = 4
     package static let columnCount = 10
 
+    /// macOS physical key codes for F1 through F10 in column order (0...9).
+    package static let functionKeyCodes: [UInt16] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109]
+
+    /// Maps a physical key code (F1–F10) to a 0-based button bar column index, or nil.
+    package static func columnIndex(forKeyCode keyCode: UInt16) -> Int? {
+        functionKeyCodes.firstIndex(of: keyCode)
+    }
+
     package static func slots() -> [[ButtonSlot]] {
         var grid = (0..<rowCount).map { _ in
             (0..<columnCount).map { _ in ButtonSlot() }

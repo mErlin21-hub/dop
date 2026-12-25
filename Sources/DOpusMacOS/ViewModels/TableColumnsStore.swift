@@ -54,10 +54,16 @@ final class TableColumnsStore: ObservableObject {
 
     private let userDefaults: UserDefaults
     private let udKey = "settings.tableColumnCustomization"
+    private var saveDebounceTask: Task<Void, Never>?
+    nonisolated(unsafe) private var cloudObserver: (any NSObjectProtocol)?
 
     @Published var customization: TableColumnCustomization<FileEntry> {
-        didSet { save() }
+        didSet {
+            guard !isReloadingFromCloud else { return }
+            scheduleSave()
+        }
     }
+    private var isReloadingFromCloud = false
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
@@ -66,6 +72,21 @@ final class TableColumnsStore: ObservableObject {
             self.customization = decoded
         } else {
             self.customization = TableColumnCustomization<FileEntry>()
+        }
+        cloudObserver = NotificationCenter.default.addObserver(
+            forName: .dopusCloudSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reload()
+            }
+        }
+    }
+
+    deinit {
+        if let obs = cloudObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
     }
 
@@ -86,6 +107,30 @@ final class TableColumnsStore: ObservableObject {
 
     func resetToDefaults() {
         customization = TableColumnCustomization<FileEntry>()
+    }
+
+    private func reload() {
+        isReloadingFromCloud = true
+        defer { isReloadingFromCloud = false }
+        if let data = userDefaults.data(forKey: udKey),
+           let decoded = try? JSONDecoder().decode(TableColumnCustomization<FileEntry>.self, from: data) {
+            customization = decoded
+        } else {
+            customization = TableColumnCustomization<FileEntry>()
+        }
+    }
+
+    private func scheduleSave() {
+        saveDebounceTask?.cancel()
+        saveDebounceTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
     }
 
     private func save() {

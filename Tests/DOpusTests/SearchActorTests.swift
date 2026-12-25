@@ -93,4 +93,66 @@ final class SearchActorTests: XCTestCase {
             // expected — NSRegularExpression rejects the malformed pattern
         }
     }
+
+    func testSearchContentMatchesLastLineWithoutCrashing() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("lastline")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("single-line needle", to: root.appendingPathComponent("one.txt"))
+        write("first\nsecond\nfinal needle", to: root.appendingPathComponent("multi.txt"))
+
+        var matches: [SearchMatch] = []
+        for try await match in actor.searchContent(pattern: "needle", in: root) {
+            matches.append(match)
+        }
+
+        XCTAssertEqual(matches.count, 2)
+    }
+
+    func testSearchContentWithZeroContextLinesDoesNotCrash() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("nocontext")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("alpha\nneedle\nbeta", to: root.appendingPathComponent("a.txt"))
+
+        var matches: [SearchMatch] = []
+        let options = SearchOptions(contextLines: 0)
+        for try await match in actor.searchContent(pattern: "needle", in: root, options: options) {
+            matches.append(match)
+        }
+
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertTrue(matches.first?.context.isEmpty ?? false)
+    }
+
+    func testSearchContentWholeWordsExcludesSubstrings() async throws {
+        let actor = SearchActor()
+        let root = try makeTempDir("wholewords")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        write("cat\ncatalog\nthe cat sat\n", to: root.appendingPathComponent("words.txt"))
+
+        var matches: [SearchMatch] = []
+        let options = SearchOptions(wholeWords: true)
+        for try await match in actor.searchContent(pattern: "cat", in: root, options: options) {
+            matches.append(match)
+        }
+
+        XCTAssertEqual(matches.count, 2)
+    }
+
+    func testSpotlightPredicateHandlesSpecialCharacters() {
+        let inputs = [
+            "simple",
+            "it's a \"test\"",
+            "100% %@ %d",
+            "file\\with\\slashes"
+        ]
+        for query in inputs {
+            let predicate = SearchActor.makeSpotlightPredicate(query: query)
+            XCTAssertTrue(predicate.predicateFormat.contains("LIKE[cd]"))
+        }
+    }
 }

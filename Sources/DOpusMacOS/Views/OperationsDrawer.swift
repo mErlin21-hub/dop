@@ -47,11 +47,17 @@ private struct OperationCard: View {
                     }
 
                     if case .running = op.state, !op.currentItem.isEmpty {
-                        Text(op.currentItem)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        HStack(spacing: 8) {
+                            Text(op.currentItem)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if op.totalBytes > 0 {
+                                Text("\(ByteCountFormatter.string(fromByteCount: op.completedBytes, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: op.totalBytes, countStyle: .file))")
+                                    .font(.system(size: 10, design: .monospaced))
+                            }
+                        }
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                     }
 
                     if case .failed(let msg) = op.state {
@@ -92,12 +98,25 @@ private struct OperationCard: View {
                 }
             }
 
-            // Progress bar — always determinate (0 when starting, fraction when running)
+            // Progress bar — determinate when fraction is known, indeterminate otherwise
             if case .running = op.state {
-                ProgressView(value: op.progress ?? 0)
-                    .progressViewStyle(.linear)
-                    .scaleEffect(x: 1, y: 0.7)
+                if let frac = op.progress {
+                    HStack(spacing: 8) {
+                        ProgressView(value: frac)
+                            .progressViewStyle(.linear)
+                            .scaleEffect(x: 1, y: 0.7)
+                        Text("\(Int(frac * 100))%")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
+                    }
                     .padding(.leading, 24)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .scaleEffect(x: 1, y: 0.7)
+                        .padding(.leading, 24)
+                }
             }
 
             // Shell output (expandable)

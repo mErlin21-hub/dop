@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import Darwin
+#endif
 
 package enum FileCopyError: LocalizedError {
     case destinationNotDirectory(URL)
@@ -36,6 +39,8 @@ package actor FileSystemActor {
     package func listDirectory(_ url: URL) async throws -> [FileEntry] {
         let keys: Set<URLResourceKey> = [
             .isDirectoryKey,
+            .isSymbolicLinkKey,
+            .contentTypeKey,
             .fileSizeKey,
             .contentModificationDateKey,
             .creationDateKey
@@ -50,15 +55,23 @@ package actor FileSystemActor {
         entries.reserveCapacity(urls.count)
 
         for fileURL in urls {
-            let values = try fileURL.resourceValues(forKeys: keys)
+            guard let values = try? fileURL.resourceValues(forKeys: keys) else { continue }
             var st = stat()
             let perms: Int? = lstat(fileURL.path, &st) == 0 ? Int(st.st_mode & 0o777) : nil
+            var isDir = values.isDirectory ?? false
+            if values.isSymbolicLink == true {
+                var targetStat = stat()
+                if stat(fileURL.path, &targetStat) == 0 && (targetStat.st_mode & S_IFMT) == S_IFDIR {
+                    isDir = true
+                }
+            }
             entries.append(
                 FileEntry(
                     url: fileURL,
-                    isDirectory: values.isDirectory ?? false,
+                    isDirectory: isDir,
                     size: Int64(values.fileSize ?? 0),
                     modificationDate: values.contentModificationDate,
+                    contentType: values.contentType ?? (isDir ? .folder : .data),
                     creationDate: values.creationDate,
                     posixPermissions: perms
                 )
@@ -76,7 +89,7 @@ package actor FileSystemActor {
     package func conflicts(_ sources: [URL], in destination: URL) -> [URL] {
         sources.filter { source in
             let destinationURL = destination.appendingPathComponent(source.lastPathComponent)
-            return fileManager.fileExists(atPath: destinationURL.path)
+            return Self.entryExists(at: destinationURL)
         }
     }
 
@@ -89,13 +102,22 @@ package actor FileSystemActor {
     }
 
     package func rename(_ url: URL, to newName: String) throws -> URL {
-        let destination = url.deletingLastPathComponent().appendingPathComponent(newName)
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
+            throw NSError(
+                domain: "DOpus",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid file name: \(newName)"]
+            )
+        }
+        let destination = url.deletingLastPathComponent().appendingPathComponent(trimmed)
         try fileManager.moveItem(at: url, to: destination)
         return destination
     }
 
     package func duplicate(_ url: URL) throws -> URL {
-        let ext = url.pathExtension
+        let isDir = Self.isDirectory(at: url)
+        let ext = isDir ? "" : url.pathExtension
         let baseName = ext.isEmpty
             ? url.lastPathComponent
             : String(url.lastPathComponent.dropLast(ext.count + 1))
@@ -108,7 +130,7 @@ package actor FileSystemActor {
             let fileName = ext.isEmpty ? baseName + suffix : baseName + suffix + "." + ext
             candidate = directory.appendingPathComponent(fileName)
             attempt += 1
-        } while fileManager.fileExists(atPath: candidate.path)
+        } while Self.entryExists(at: candidate)
 
         try fileManager.copyItem(at: url, to: candidate)
         return candidate
@@ -159,9 +181,76 @@ package actor FileSystemActor {
             .sorted()
     }
 
+    // MARK: - Canonical path & existence helpers
+
+    private static func canonicalPath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    private static func sameFileSystemItem(_ a: URL, _ b: URL) -> Bool {
+        if let idA = (try? a.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject,
+           let idB = (try? b.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject {
+            return idA.isEqual(idB)
+        }
+        return canonicalPath(a) == canonicalPath(b)
+    }
+
+    private static func entryExists(at url: URL) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0
+    }
+
+    private static func isDirectory(at url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    private static func isSymlink(at url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFLNK
+    }
+
+    private static func fileSize(at url: URL) -> Int64 {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return 0 }
+        guard (st.st_mode & S_IFMT) == S_IFREG else { return 0 }
+        return Int64(st.st_size)
+    }
+
+    private static func measureItem(_ url: URL, fm: FileManager) -> (files: Int, bytes: Int64) {
+        if isSymlink(at: url) {
+            return (1, 0)
+        }
+        if !isDirectory(at: url) {
+            return (1, fileSize(at: url))
+        }
+        var totalFiles = 0
+        var totalBytes: Int64 = 0
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
+        if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: keys, options: []) {
+            for case let child as URL in enumerator {
+                let vals = try? child.resourceValues(forKeys: Set(keys))
+                if vals?.isSymbolicLink == true {
+                    totalFiles += 1
+                } else if vals?.isDirectory == true {
+                    continue
+                } else {
+                    totalFiles += 1
+                    totalBytes += Int64(vals?.fileSize ?? 0)
+                }
+            }
+        }
+        return (max(1, totalFiles), totalBytes)
+    }
+
+    // MARK: - Streaming transfer engine
+
     private func transferItems(_ sources: [URL], to destination: URL, mode: TransferMode, policy: ConflictPolicy) -> AsyncThrowingStream<CopyProgress, Error> {
         AsyncThrowingStream { continuation in
-            Task {
+            let task = Task.detached(priority: .userInitiated) {
+                let fm = FileManager.default
                 do {
                     await DebugEventLogger.shared.log(
                         category: "filesystem",
@@ -173,87 +262,207 @@ package actor FileSystemActor {
                         ]
                     )
 
-                    var isDirectory: ObjCBool = false
-                    guard fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                    var isDirObjC: ObjCBool = false
+                    guard fm.fileExists(atPath: destination.path, isDirectory: &isDirObjC), isDirObjC.boolValue else {
                         throw FileCopyError.destinationNotDirectory(destination)
                     }
 
-                    // Pre-flight: reject if destination is inside any source directory
-                    let dstPath = destination.standardizedFileURL.path
+                    // Pre-flight: reject if destination is inside any source directory (canonical paths).
+                    let dstCanonical = Self.canonicalPath(destination)
                     for source in sources {
-                        let srcPath = source.standardizedFileURL.path
-                        if dstPath == srcPath || dstPath.hasPrefix(srcPath + "/") {
+                        let srcCanonical = Self.canonicalPath(source)
+                        if srcCanonical == "/" || dstCanonical == srcCanonical || dstCanonical.hasPrefix(srcCanonical + "/") {
                             throw FileCopyError.destinationInsideSource(source: source, destination: destination)
                         }
                     }
 
-                    let total = sources.count
-                    var completed = 0
+                    // Pre-flight: calculate total files and bytes for accurate progress.
+                    var totalUnits = 0
+                    var totalBytes: Int64 = 0
+                    var itemSizes: [URL: (files: Int, bytes: Int64)] = [:]
+                    for source in sources {
+                        try Task.checkCancellation()
+                        guard Self.entryExists(at: source) else {
+                            throw FileCopyError.sourceMissing(source)
+                        }
+                        let measured = Self.measureItem(source, fm: fm)
+                        itemSizes[source] = measured
+                        totalUnits += measured.files
+                        totalBytes += measured.bytes
+                    }
+                    totalUnits = max(sources.count, totalUnits)
+
+                    var completedUnits = 0
+                    var completedBytes: Int64 = 0
+                    var lastEmittedBytes: Int64 = 0
+                    let byteStepThreshold = max(Int64(1), totalBytes / 20) // emit at least every 5%
+                    var lastEmit = ContinuousClock.Instant.now.advanced(by: .milliseconds(-100))
+
+                    let emitProgress: (String, String, Bool) -> Void = { name, action, force in
+                        let now = ContinuousClock.Instant.now
+                        let elapsedEnough = now >= lastEmit.advanced(by: .milliseconds(30))
+                        let advancedEnough = totalBytes > 0 && (completedBytes - lastEmittedBytes) >= byteStepThreshold
+                        if !force && !elapsedEnough && !advancedEnough {
+                            return
+                        }
+                        lastEmit = now
+                        lastEmittedBytes = completedBytes
+                        continuation.yield(
+                            CopyProgress(
+                                completedItems: min(completedUnits, totalUnits),
+                                totalItems: totalUnits,
+                                currentName: name,
+                                mode: mode,
+                                action: action,
+                                completedBytes: min(completedBytes, totalBytes),
+                                totalBytes: totalBytes
+                            )
+                        )
+                    }
+
+                    emitProgress(
+                        sources.first?.lastPathComponent ?? "",
+                        mode == .copy ? "copying" : "moving",
+                        true
+                    )
 
                     for source in sources {
                         try Task.checkCancellation()
 
-                        guard fileManager.fileExists(atPath: source.path) else {
+                        guard Self.entryExists(at: source) else {
                             throw FileCopyError.sourceMissing(source)
                         }
 
                         var destinationURL = destination.appendingPathComponent(source.lastPathComponent)
-                        if source.standardizedFileURL.path == destinationURL.standardizedFileURL.path {
+                        if Self.sameFileSystemItem(source, destinationURL) {
                             throw FileCopyError.sameSourceAndDestination(source)
                         }
 
-                        if fileManager.fileExists(atPath: destinationURL.path) {
+                        let measured = itemSizes[source] ?? (1, 0)
+                        var shouldOverwriteExisting = false
+
+                        if Self.entryExists(at: destinationURL) {
                             switch policy {
                             case .ask:
-                                throw FileCopyError.copyFailed(source: source, destination: destinationURL, underlying: NSError(domain: "DOpus", code: 1, userInfo: [NSLocalizedDescriptionKey: "Conflict policy Ask must be resolved by UI before transfer starts."]))
-                            case .skip:
-                                completed += 1
-                                continuation.yield(
-                                    CopyProgress(
-                                        completedItems: completed,
-                                        totalItems: total,
-                                        currentName: source.lastPathComponent,
-                                        mode: mode,
-                                        action: "skipped"
+                                throw FileCopyError.copyFailed(
+                                    source: source,
+                                    destination: destinationURL,
+                                    underlying: NSError(
+                                        domain: "DOpus",
+                                        code: 1,
+                                        userInfo: [NSLocalizedDescriptionKey: "Conflict policy Ask must be resolved by UI before transfer starts."]
                                     )
                                 )
+                            case .skip:
+                                completedUnits += measured.files
+                                completedBytes += measured.bytes
+                                emitProgress(source.lastPathComponent, "skipped", true)
                                 continue
                             case .rename:
-                                destinationURL = uniqueDestinationURL(for: destinationURL)
+                                destinationURL = Self.uniqueDestinationURL(for: destinationURL)
                             case .overwrite:
-                                do {
-                                    try fileManager.removeItem(at: destinationURL)
-                                } catch {
-                                    throw FileCopyError.overwriteFailed(source: source, destination: destinationURL, underlying: error)
-                                }
+                                shouldOverwriteExisting = true
                             }
                         }
 
                         switch mode {
                         case .copy:
+                            let tempURL = destination.appendingPathComponent(".dopus-tmp-\(UUID().uuidString)")
+                            defer {
+                                if Self.entryExists(at: tempURL) {
+                                    try? fm.removeItem(at: tempURL)
+                                }
+                            }
                             do {
-                                try fileManager.copyItem(at: source, to: destinationURL)
+                                try Self.copyItemStreaming(
+                                    from: source,
+                                    to: tempURL,
+                                    fm: fm,
+                                    onBytesCopied: { bytes in
+                                        completedBytes += bytes
+                                        emitProgress(source.lastPathComponent, "copying", false)
+                                    },
+                                    onFileFinished: { name in
+                                        completedUnits += 1
+                                        emitProgress(name, "copying", true)
+                                    }
+                                )
+                                try Self.commitStagedItem(
+                                    stagedURL: tempURL,
+                                    to: destinationURL,
+                                    overwrite: shouldOverwriteExisting,
+                                    source: source,
+                                    fm: fm
+                                )
+                            } catch is CancellationError {
+                                throw CancellationError()
+                            } catch let copyError as FileCopyError {
+                                throw copyError
                             } catch {
                                 throw FileCopyError.copyFailed(source: source, destination: destinationURL, underlying: error)
                             }
+
                         case .move:
                             do {
-                                try fileManager.moveItem(at: source, to: destinationURL)
+                                if shouldOverwriteExisting {
+                                    let movedDirectly = try Self.trySameVolumeMoveOverwrite(
+                                        from: source,
+                                        to: destinationURL,
+                                        fm: fm
+                                    )
+                                    if movedDirectly {
+                                        completedUnits += measured.files
+                                        completedBytes += measured.bytes
+                                    } else {
+                                        try Self.crossVolumeMove(
+                                            from: source,
+                                            to: destinationURL,
+                                            overwrite: true,
+                                            destinationDir: destination,
+                                            fm: fm,
+                                            onBytesCopied: { bytes in
+                                                completedBytes += bytes
+                                                emitProgress(source.lastPathComponent, "moving", false)
+                                            },
+                                            onFileFinished: { name in
+                                                completedUnits += 1
+                                                emitProgress(name, "moving", true)
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    do {
+                                        try fm.moveItem(at: source, to: destinationURL)
+                                        completedUnits += measured.files
+                                        completedBytes += measured.bytes
+                                    } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
+                                        try Self.crossVolumeMove(
+                                            from: source,
+                                            to: destinationURL,
+                                            overwrite: false,
+                                            destinationDir: destination,
+                                            fm: fm,
+                                            onBytesCopied: { bytes in
+                                                completedBytes += bytes
+                                                emitProgress(source.lastPathComponent, "moving", false)
+                                            },
+                                            onFileFinished: { name in
+                                                completedUnits += 1
+                                                emitProgress(name, "moving", true)
+                                            }
+                                        )
+                                    }
+                                }
+                            } catch is CancellationError {
+                                throw CancellationError()
+                            } catch let copyError as FileCopyError {
+                                throw copyError
                             } catch {
                                 throw FileCopyError.moveFailed(source: source, destination: destinationURL, underlying: error)
                             }
                         }
 
-                        completed += 1
-                        continuation.yield(
-                            CopyProgress(
-                                completedItems: completed,
-                                totalItems: total,
-                                currentName: source.lastPathComponent,
-                                mode: mode,
-                                action: mode == .copy ? "copied" : "moved"
-                            )
-                        )
+                        emitProgress(source.lastPathComponent, mode == .copy ? "copied" : "moved", true)
                     }
 
                     continuation.finish()
@@ -263,17 +472,217 @@ package actor FileSystemActor {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
         }
     }
 
-    private func uniqueDestinationURL(for original: URL) -> URL {
-        let ext = original.pathExtension
+    private static func copyItemStreaming(
+        from source: URL,
+        to destination: URL,
+        fm: FileManager,
+        onBytesCopied: (Int64) -> Void,
+        onFileFinished: (String) -> Void
+    ) throws {
+        try Task.checkCancellation()
+
+        if isSymlink(at: source) {
+            let target = try fm.destinationOfSymbolicLink(atPath: source.path)
+            try fm.createSymbolicLink(atPath: destination.path, withDestinationPath: target)
+            onFileFinished(source.lastPathComponent)
+            return
+        }
+
+        if isDirectory(at: source) {
+            try fm.createDirectory(at: destination, withIntermediateDirectories: false, attributes: nil)
+            let children = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil, options: [])
+            if children.isEmpty {
+                onFileFinished(source.lastPathComponent)
+            } else {
+                for child in children {
+                    let childDst = destination.appendingPathComponent(child.lastPathComponent)
+                    try copyItemStreaming(
+                        from: child,
+                        to: childDst,
+                        fm: fm,
+                        onBytesCopied: onBytesCopied,
+                        onFileFinished: onFileFinished
+                    )
+                }
+            }
+            #if os(macOS)
+            copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_METADATA))
+            #endif
+            return
+        }
+
+        try copyFileChunked(from: source, to: destination, onBytesCopied: onBytesCopied)
+        onFileFinished(source.lastPathComponent)
+    }
+
+    private static func copyFileChunked(
+        from source: URL,
+        to destination: URL,
+        onBytesCopied: (Int64) -> Void
+    ) throws {
+        let srcFD = Darwin.open(source.path, O_RDONLY)
+        guard srcFD >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { Darwin.close(srcFD) }
+
+        let dstFD = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        guard dstFD >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        var dstOpen = true
+        defer {
+            if dstOpen { Darwin.close(dstFD) }
+        }
+
+        let chunkSize = 1024 * 1024 // 1 MB
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: chunkSize, alignment: 4096)
+        defer { buffer.deallocate() }
+
+        while true {
+            try Task.checkCancellation()
+            let bytesRead = Darwin.read(srcFD, buffer, chunkSize)
+            if bytesRead == 0 {
+                break
+            }
+            if bytesRead < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+
+            var writtenTotal = 0
+            while writtenTotal < bytesRead {
+                let written = Darwin.write(dstFD, buffer.advanced(by: writtenTotal), bytesRead - writtenTotal)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                writtenTotal += written
+            }
+            onBytesCopied(Int64(bytesRead))
+        }
+
+        Darwin.close(dstFD)
+        dstOpen = false
+
+        #if os(macOS)
+        copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_METADATA))
+        #endif
+    }
+
+    private static func commitStagedItem(
+        stagedURL: URL,
+        to destinationURL: URL,
+        overwrite: Bool,
+        source: URL,
+        fm: FileManager
+    ) throws {
+        if !overwrite || !entryExists(at: destinationURL) {
+            try fm.moveItem(at: stagedURL, to: destinationURL)
+            return
+        }
+
+        // Atomic swap: back up existing destination, move staged into place, then delete backup.
+        if !isDirectory(at: destinationURL) && !isDirectory(at: stagedURL) && !isSymlink(at: destinationURL) {
+            do {
+                _ = try fm.replaceItemAt(destinationURL, withItemAt: stagedURL)
+                return
+            } catch {
+                // Fall through to backup-rename swap below.
+            }
+        }
+
+        let backupURL = destinationURL.deletingLastPathComponent()
+            .appendingPathComponent(".dopus-bak-\(UUID().uuidString)")
+        do {
+            try fm.moveItem(at: destinationURL, to: backupURL)
+        } catch {
+            throw FileCopyError.overwriteFailed(source: source, destination: destinationURL, underlying: error)
+        }
+
+        do {
+            try fm.moveItem(at: stagedURL, to: destinationURL)
+            try? fm.removeItem(at: backupURL)
+        } catch {
+            // Roll back original destination on failure.
+            try? fm.moveItem(at: backupURL, to: destinationURL)
+            throw FileCopyError.overwriteFailed(source: source, destination: destinationURL, underlying: error)
+        }
+    }
+
+    private static func trySameVolumeMoveOverwrite(
+        from source: URL,
+        to destinationURL: URL,
+        fm: FileManager
+    ) throws -> Bool {
+        let backupURL = destinationURL.deletingLastPathComponent()
+            .appendingPathComponent(".dopus-bak-\(UUID().uuidString)")
+        do {
+            try fm.moveItem(at: destinationURL, to: backupURL)
+        } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
+            return false
+        }
+
+        do {
+            try fm.moveItem(at: source, to: destinationURL)
+            try? fm.removeItem(at: backupURL)
+            return true
+        } catch let err as NSError where err.domain == NSPOSIXErrorDomain && err.code == EXDEV {
+            try? fm.moveItem(at: backupURL, to: destinationURL)
+            return false
+        } catch {
+            try? fm.moveItem(at: backupURL, to: destinationURL)
+            throw error
+        }
+    }
+
+    private static func crossVolumeMove(
+        from source: URL,
+        to destinationURL: URL,
+        overwrite: Bool,
+        destinationDir: URL,
+        fm: FileManager,
+        onBytesCopied: (Int64) -> Void,
+        onFileFinished: (String) -> Void
+    ) throws {
+        let tempURL = destinationDir.appendingPathComponent(".dopus-tmp-\(UUID().uuidString)")
+        defer {
+            if entryExists(at: tempURL) {
+                try? fm.removeItem(at: tempURL)
+            }
+        }
+        try copyItemStreaming(
+            from: source,
+            to: tempURL,
+            fm: fm,
+            onBytesCopied: onBytesCopied,
+            onFileFinished: onFileFinished
+        )
+        try commitStagedItem(
+            stagedURL: tempURL,
+            to: destinationURL,
+            overwrite: overwrite,
+            source: source,
+            fm: fm
+        )
+        try fm.removeItem(at: source)
+    }
+
+    private static func uniqueDestinationURL(for original: URL) -> URL {
+        let isDir = isDirectory(at: original)
+        let ext = isDir ? "" : original.pathExtension
         let baseName = ext.isEmpty ? original.lastPathComponent : String(original.lastPathComponent.dropLast(ext.count + 1))
         let directory = original.deletingLastPathComponent()
 
         var attempt = 1
         var candidate = original
-        while fileManager.fileExists(atPath: candidate.path) {
+        while entryExists(at: candidate) {
             let suffix = " (\(attempt))"
             let fileName = ext.isEmpty ? baseName + suffix : baseName + suffix + "." + ext
             candidate = directory.appendingPathComponent(fileName)

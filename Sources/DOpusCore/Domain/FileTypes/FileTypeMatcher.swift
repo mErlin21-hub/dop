@@ -23,6 +23,8 @@ package final class FileTypeMatcher: Sendable {
 
     /// Check if a file is likely an archive based on type or extension
     package func isArchive(_ entry: FileEntry) -> Bool {
+        guard !entry.isDirectory, !entry.isParentNavigation else { return false }
+
         let archiveUTIs = [
             "com.pkware.zip-archive",
             "org.gnu.gnu-zip-archive",
@@ -39,12 +41,13 @@ package final class FileTypeMatcher: Sendable {
 
         // Check by extension (fallback)
         let ext = entry.url.pathExtension.lowercased()
-        return ["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "lha", "sit"].contains(ext)
+        return ["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "lha", "sit", "tgz", "tbz2", "tbz", "txz"].contains(ext)
     }
 
-    /// Check if file matches all conditions
+    /// Check if file matches all conditions (empty conditions never match).
     private func allConditionsMet(entry: FileEntry, conditions: [MatchCondition]) -> Bool {
-        conditions.allSatisfy { condition in
+        guard !conditions.isEmpty else { return false }
+        return conditions.allSatisfy { condition in
             matchesCondition(entry: entry, condition: condition)
         }
     }
@@ -53,14 +56,17 @@ package final class FileTypeMatcher: Sendable {
     private func matchesCondition(entry: FileEntry, condition: MatchCondition) -> Bool {
         switch condition {
         case .contentType(let typeIdentifier):
+            guard let targetType = UTType(typeIdentifier) else { return false }
             return entry.contentType.identifier == typeIdentifier ||
-                entry.contentType.conforms(to: UTType(typeIdentifier) ?? .data)
+                entry.contentType.conforms(to: targetType)
 
         case .filenameGlob(let pattern):
             return globMatches(pattern: pattern, string: entry.name)
 
         case .hasExtension(let ext):
-            return entry.url.pathExtension.lowercased() == ext.lowercased()
+            let cleaned = ext.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            guard !cleaned.isEmpty else { return false }
+            return entry.url.pathExtension.lowercased() == cleaned
 
         case .sizeRange(let range):
             return range.contains(entry.size)
@@ -71,45 +77,36 @@ package final class FileTypeMatcher: Sendable {
         }
     }
 
-    /// Simple glob pattern matching (supports * and ?)
+    /// Iterative case-insensitive glob matching supporting `*` and `?` in O(N*M) worst-case time.
     private func globMatches(pattern: String, string: String) -> Bool {
-        let patternChars = Array(pattern)
-        let stringChars = Array(string)
-        var p = 0, s = 0
+        let p = Array(pattern.lowercased())
+        let s = Array(string.lowercased())
+        var pIdx = 0
+        var sIdx = 0
+        var starIdx: Int?
+        var matchIdx = 0
 
-        while p < patternChars.count || s < stringChars.count {
-            guard p < patternChars.count else { return s == stringChars.count }
-
-            let pc = patternChars[p]
-
-            if pc == "*" {
-                // Wildcard: skip zero or more characters
-                if p + 1 >= patternChars.count {
-                    return true  // * at end matches rest
-                }
-                p += 1
-                while s < stringChars.count {
-                    if globMatches(pattern: String(patternChars[p...]), string: String(stringChars[s...])) {
-                        return true
-                    }
-                    s += 1
-                }
-                return globMatches(pattern: String(patternChars[p...]), string: "")
-            } else if pc == "?" {
-                // Single character wildcard
-                if s >= stringChars.count { return false }
-                p += 1
-                s += 1
+        while sIdx < s.count {
+            if pIdx < p.count && (p[pIdx] == "?" || p[pIdx] == s[sIdx]) {
+                pIdx += 1
+                sIdx += 1
+            } else if pIdx < p.count && p[pIdx] == "*" {
+                starIdx = pIdx
+                matchIdx = sIdx
+                pIdx += 1
+            } else if let star = starIdx {
+                pIdx = star + 1
+                matchIdx += 1
+                sIdx = matchIdx
             } else {
-                // Literal character
-                if s >= stringChars.count || stringChars[s].lowercased() != pc.lowercased() {
-                    return false
-                }
-                p += 1
-                s += 1
+                return false
             }
         }
 
-        return p == patternChars.count && s == stringChars.count
+        while pIdx < p.count && p[pIdx] == "*" {
+            pIdx += 1
+        }
+
+        return pIdx == p.count
     }
 }

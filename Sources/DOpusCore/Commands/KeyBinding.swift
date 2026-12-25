@@ -27,6 +27,17 @@ package struct KeyBinding: Codable, Hashable, Sendable {
         case 123: return "←";   case 124: return "→";   case 125: return "↓";   case 126: return "↑"
         // Brackets (for Finder-style ⌘[ / ⌘])
         case 33:  return "[";   case 30:  return "]"
+        // Navigation keys
+        case 115: return "Home"; case 119: return "End"
+        case 116: return "PgUp"; case 121: return "PgDn"
+        // Digits
+        case 29:  return "0";  case 18:  return "1";  case 19:  return "2";  case 20:  return "3"
+        case 21:  return "4";  case 23:  return "5";  case 22:  return "6";  case 26:  return "7"
+        case 28:  return "8";  case 25:  return "9"
+        // Punctuation (US QWERTY key codes)
+        case 27:  return "-";  case 24:  return "=";  case 42:  return "\\"; case 41:  return ";"
+        case 39:  return "'";  case 43:  return ",";  case 47:  return ".";  case 44:  return "/"
+        case 50:  return "`"
         // Letters (US QWERTY key codes)
         case 0:   return "A";  case 11:  return "B";  case 8:   return "C";  case 2:   return "D"
         case 14:  return "E";  case 3:   return "F";  case 5:   return "G";  case 4:   return "H"
