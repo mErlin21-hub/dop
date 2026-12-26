@@ -689,7 +689,8 @@ package final class PaneViewModel: ObservableObject, Identifiable {
         reloadDebounceTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            await self?.load()
+            guard let self, self.renamingID == nil else { return }
+            await self.load()
         }
     }
 
@@ -1281,6 +1282,8 @@ package final class PaneViewModel: ObservableObject, Identifiable {
                     selectedIDs.remove(entry.id)
                     selectedIDs.insert(updated.id)
                 }
+            } else if virtualMode == .none {
+                selectedIDs = [destination.path, destination.standardizedFileURL.path]
             }
             await load()
         } catch {

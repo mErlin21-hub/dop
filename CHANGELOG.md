@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and sema
 
 ## [Unreleased]
 
+## [0.9.5.1] - 2026-12-26
+
+### Fixed
+- **Right-click & inline rename in `FileListPaneView`:** extracted a dedicated observing `NameColumnCell` to bypass SwiftUI `Table` cell caching, deferred `beginContextMenuRename` until after `NSMenu` dismissal (activating the pane and selecting the row), made `PaneTableFocusAnchor` rename-aware so inactive-pane right-clicks never steal focus, and replaced the inline SwiftUI `TextField` with an AppKit `InlineRenameTextField` featuring Finder-style filename stem selection.
+- **`PaneViewModel` rename stability:** paused debounced watcher reloads while `renamingID != nil` and retained selection on the renamed URL after reload.
+- **UI test coverage & determinism:** added `testRightClickRenameAndCancel` (active left pane stem-preserving rename, `Esc` cancel, and inactive right pane rename) and made `testToggleHiddenFilesWithShortcut` state-agnostic (restoring the initial hidden-files preference).
+
 ## [0.9.5] - 2026-12-25
 
 ### Added (Phase B & C — Recursive Sync, Text Diff, Writable Archives & Transfer Controls)

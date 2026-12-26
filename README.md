@@ -255,7 +255,7 @@ Every change can be validated end-to-end without touching real user files, prefe
 |---|---|---|
 | **1. Unit Tests** | `make test` | 182 Swift/XCTest checks across actors, engines, IPC, MCP, stores, and performance |
 | **2. Live App E2E** | `make e2e` | Real `/Applications/DOpus.app` on `/tmp` fixtures: CLI, all 9 MCP tools, Spotlight, AppleScript, UI sheets, menu bar health, strict isolation |
-| **3. Real GUI XCUITest** | `make ui-test` | 10 automated UI tests driving real clicks, typing, shortcuts, Help, Settings, Compare, Inspector, and Copy |
+| **3. Real GUI XCUITest** | `make ui-test` | 11 automated UI tests driving real clicks, typing, shortcuts, Help, Settings, Compare, Inspector, and Copy |
 | **4. App Sandbox Audit** | `make sandbox-audit` | Empirical matrix on a separate `com.apple.security.app-sandbox` bundle (4 allowed, 4 blocked, 0 errors) |
 
 ---

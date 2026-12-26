@@ -306,57 +306,14 @@ struct FileListPaneView: View {
                 .customizationID(TableColumnsStore.ColumnID.drag.rawValue)
 
                 TableColumn("Name", value: \.name) { entry in
-                    Group {
-                        if entry.isParentNavigation {
-                            let icon = iconInfo(for: entry)
-                            HStack(spacing: 6) {
-                                Image(systemName: icon.symbol)
-                                    .foregroundStyle(icon.color)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .frame(width: 16, alignment: .center)
-                                Text(entry.name)
-                                    .fontWeight(.medium)
-                                    .lineLimit(1)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Parent folder")
-                            .accessibilityHint("Double-tap or press Return to go up one folder.")
-                        } else if entry.id == viewModel.renamingID {
-                            InlineRenameField(viewModel: viewModel, onFinish: { onRequestTableFocus?() })
-                        } else {
-                            let icon = iconInfo(for: entry)
-                            let style = FileIconStyle(rawValue: fileIconStyleRaw) ?? .sfSymbols
-                            HStack(spacing: 6) {
-                                if viewModel.isInsideArchive || style == .sfSymbols {
-                                    Image(systemName: icon.symbol)
-                                        .foregroundStyle(icon.color)
-                                        .font(.system(size: 12.5))
-                                        .frame(width: 16, alignment: .center)
-                                } else {
-                                    FileRowIconView(
-                                        url: entry.url,
-                                        modificationDate: entry.modificationDate,
-                                        useThumbnail: style == .thumbnails
-                                    )
-                                }
-                                Text(entry.name)
-                                    .lineLimit(1)
-                                if let rel = viewModel.relativeSubpath(for: entry) {
-                                    Text(rel)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                        .lineLimit(1)
-                                        .truncationMode(.head)
-                                }
-                                if !entry.tags.isEmpty {
-                                    TagDotsView(tags: entry.tags)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel(accessibilityLabel(for: entry))
-                            .accessibilityHint(entry.isDirectory ? "Folder. Double-tap to open." : "File. Double-tap to open.")
-                        }
-                    }
+                    NameColumnCell(
+                        viewModel: viewModel,
+                        entry: entry,
+                        fileIconStyleRaw: fileIconStyleRaw,
+                        icon: iconInfo(for: entry),
+                        accessibilityLabel: accessibilityLabel(for: entry),
+                        onFinishRename: { onRequestTableFocus?() }
+                    )
                 }
                 .width(min: 180, ideal: 320)
                 .customizationID(TableColumnsStore.ColumnID.name.rawValue)
@@ -445,7 +402,14 @@ struct FileListPaneView: View {
                 rowContextMenu(for: selectedIDs)
             }
             .accessibilityIdentifier("pane.\(viewModel.paneLabel).table")
-            .background(PaneTableFocusAnchor(isActive: isActive, focusToken: focusToken, tableViewBox: tableViewBox))
+            .background(
+                PaneTableFocusAnchor(
+                    isActive: isActive,
+                    isRenaming: viewModel.renamingID != nil,
+                    focusToken: focusToken,
+                    tableViewBox: tableViewBox
+                )
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onDrop(of: ["public.file-url"], isTargeted: nil, perform: onDropProviders)
             .onChange(of: viewModel.sortDescriptors) { _, _ in
@@ -546,6 +510,14 @@ struct FileListPaneView: View {
         .background(Color.accentColor.opacity(0.09))
     }
 
+    private func beginContextMenuRename(_ entry: FileEntry) {
+        onActivate()
+        viewModel.selectedIDs = [entry.id]
+        DispatchQueue.main.async {
+            viewModel.startInlineRename(entry)
+        }
+    }
+
     // MARK: - Context menu (full-row, single & multi-selection)
 
     @ViewBuilder
@@ -575,7 +547,7 @@ struct FileListPaneView: View {
                 Divider()
                 if realEntries.count == 1, let single = realEntries.first {
                     Button {
-                        viewModel.startInlineRename(single)
+                        beginContextMenuRename(single)
                     } label: {
                         Label("Rename", systemImage: "pencil")
                     }
@@ -709,7 +681,7 @@ struct FileListPaneView: View {
             Divider()
 
             Button {
-                viewModel.startInlineRename(entry)
+                beginContextMenuRename(entry)
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
@@ -942,6 +914,7 @@ struct FileListPaneView: View {
 
 private struct PaneTableFocusAnchor: NSViewRepresentable {
     let isActive: Bool
+    let isRenaming: Bool
     let focusToken: Int
     let tableViewBox: WeakViewBox?
 
@@ -954,6 +927,10 @@ private struct PaneTableFocusAnchor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        if isRenaming {
+            context.coordinator.lastAppliedToken = focusToken
+            return
+        }
         let shouldFocus = isActive && context.coordinator.lastAppliedToken != focusToken
         if shouldFocus {
             context.coordinator.lastAppliedToken = focusToken
@@ -961,7 +938,8 @@ private struct PaneTableFocusAnchor: NSViewRepresentable {
         let needsTableRef = tableViewBox?.view == nil
         guard shouldFocus || needsTableRef else { return }
         DispatchQueue.main.async {
-            guard let window = nsView.window,
+            guard !isRenaming,
+                  let window = nsView.window,
                   let contentView = window.contentView else { return }
             let anchorRect = nsView.convert(nsView.bounds, to: nil)
             let center = NSPoint(x: anchorRect.midX, y: anchorRect.midY)
@@ -1023,40 +1001,229 @@ private struct NavIconButton: View {
     }
 }
 
-// MARK: - Inline rename field
+// MARK: - Name column cell (observes PaneViewModel directly to bypass Table cell caching)
 
-private struct InlineRenameField: View {
+private struct NameColumnCell: View {
     @ObservedObject var viewModel: PaneViewModel
-    var onFinish: () -> Void = {}
-    @FocusState private var focused: Bool
-    @State private var hasAppeared = false
+    let entry: FileEntry
+    let fileIconStyleRaw: String
+    let icon: (symbol: String, color: Color)
+    let accessibilityLabel: String
+    let onFinishRename: () -> Void
 
     var body: some View {
-        TextField("", text: $viewModel.renameText)
-            .focused($focused)
-            .onSubmit {
-                Task {
-                    await viewModel.commitInlineRename()
-                    onFinish()
+        if entry.isParentNavigation {
+            HStack(spacing: 6) {
+                Image(systemName: icon.symbol)
+                    .foregroundStyle(icon.color)
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 16, alignment: .center)
+                Text(entry.name)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Parent folder")
+            .accessibilityHint("Double-tap or press Return to go up one folder.")
+        } else if entry.id == viewModel.renamingID {
+            let style = FileIconStyle(rawValue: fileIconStyleRaw) ?? .sfSymbols
+            HStack(spacing: 6) {
+                if viewModel.isInsideArchive || style == .sfSymbols {
+                    Image(systemName: icon.symbol)
+                        .foregroundStyle(icon.color)
+                        .font(.system(size: 12.5))
+                        .frame(width: 16, alignment: .center)
+                } else {
+                    FileRowIconView(
+                        url: entry.url,
+                        modificationDate: entry.modificationDate,
+                        useThumbnail: style == .thumbnails
+                    )
+                }
+                InlineRenameTextField(
+                    viewModel: viewModel,
+                    isDirectory: entry.isDirectory,
+                    onFinish: onFinishRename
+                )
+                .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 22, alignment: .leading)
+            }
+        } else {
+            let style = FileIconStyle(rawValue: fileIconStyleRaw) ?? .sfSymbols
+            HStack(spacing: 6) {
+                if viewModel.isInsideArchive || style == .sfSymbols {
+                    Image(systemName: icon.symbol)
+                        .foregroundStyle(icon.color)
+                        .font(.system(size: 12.5))
+                        .frame(width: 16, alignment: .center)
+                } else {
+                    FileRowIconView(
+                        url: entry.url,
+                        modificationDate: entry.modificationDate,
+                        useThumbnail: style == .thumbnails
+                    )
+                }
+                Text(entry.name)
+                    .lineLimit(1)
+                if let rel = viewModel.relativeSubpath(for: entry) {
+                    Text(rel)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+                if !entry.tags.isEmpty {
+                    TagDotsView(tags: entry.tags)
                 }
             }
-            .onKeyPress(.escape) {
-                viewModel.cancelInlineRename()
-                onFinish()
-                return .handled
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityHint(entry.isDirectory ? "Folder. Double-tap to open." : "File. Double-tap to open.")
+        }
+    }
+}
+
+// MARK: - Inline rename field (AppKit NSTextField for reliable NSTableView editing)
+
+private struct InlineRenameTextField: NSViewRepresentable {
+    @ObservedObject var viewModel: PaneViewModel
+    let isDirectory: Bool
+    var onFinish: () -> Void = {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(viewModel: viewModel, isDirectory: isDirectory, onFinish: onFinish)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: viewModel.renameText)
+        field.isEditable = true
+        field.isSelectable = true
+        field.isBordered = true
+        field.bezelStyle = .roundedBezel
+        field.drawsBackground = true
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+        field.controlSize = .small
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setAccessibilityIdentifier("pane.\(viewModel.paneLabel).inlineRenameField")
+        field.delegate = context.coordinator
+        context.coordinator.textField = field
+
+        DispatchQueue.main.async {
+            context.coordinator.focusField(retryRemaining: 4)
+        }
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.viewModel = viewModel
+        context.coordinator.isDirectory = isDirectory
+        context.coordinator.onFinish = onFinish
+        context.coordinator.textField = nsView
+        if nsView.stringValue != viewModel.renameText && nsView.currentEditor() == nil {
+            nsView.stringValue = viewModel.renameText
+        }
+        if !context.coordinator.hasAcquiredFocus && !context.coordinator.didFinish && !context.coordinator.isDismantled {
+            DispatchQueue.main.async {
+                context.coordinator.focusField(retryRemaining: 4)
             }
-            .onChange(of: focused) { _, isFocused in
-                if hasAppeared && !isFocused && viewModel.renamingID != nil {
+        }
+    }
+
+    static func dismantleNSView(_ nsView: NSTextField, coordinator: Coordinator) {
+        coordinator.isDismantled = true
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var viewModel: PaneViewModel
+        var isDirectory: Bool
+        var onFinish: () -> Void
+        weak var textField: NSTextField?
+        var hasAcquiredFocus = false
+        var didFinish = false
+        var isDismantled = false
+
+        init(viewModel: PaneViewModel, isDirectory: Bool, onFinish: @escaping () -> Void) {
+            self.viewModel = viewModel
+            self.isDirectory = isDirectory
+            self.onFinish = onFinish
+        }
+
+        func focusField(retryRemaining: Int) {
+            guard !isDismantled, !didFinish, !hasAcquiredFocus,
+                  let field = textField else { return }
+            guard let window = field.window else {
+                if retryRemaining > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        self?.focusField(retryRemaining: retryRemaining - 1)
+                    }
+                }
+                return
+            }
+
+            window.makeFirstResponder(field)
+            if let editor = field.currentEditor() {
+                hasAcquiredFocus = true
+                let text = field.stringValue as NSString
+                if !isDirectory {
+                    let dotRange = text.range(of: ".", options: .backwards)
+                    if dotRange.location != NSNotFound && dotRange.location > 0 {
+                        editor.selectedRange = NSRange(location: 0, length: dotRange.location)
+                    } else {
+                        editor.selectedRange = NSRange(location: 0, length: text.length)
+                    }
+                } else {
+                    editor.selectedRange = NSRange(location: 0, length: text.length)
+                }
+            } else if retryRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.focusField(retryRemaining: retryRemaining - 1)
+                }
+            }
+        }
+
+        nonisolated func controlTextDidChange(_ obj: Notification) {
+            MainActor.assumeIsolated {
+                guard let field = textField else { return }
+                viewModel.renameText = field.stringValue
+            }
+        }
+
+        nonisolated func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            MainActor.assumeIsolated {
+                if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                    didFinish = true
+                    if let field = textField {
+                        viewModel.renameText = field.stringValue
+                    }
+                    let vm = viewModel
+                    let finish = onFinish
+                    Task { @MainActor in
+                        await vm.commitInlineRename()
+                        finish()
+                    }
+                    return true
+                }
+                if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                    didFinish = true
                     viewModel.cancelInlineRename()
                     onFinish()
+                    return true
                 }
+                return false
             }
-            .onAppear {
-                focused = true
-                DispatchQueue.main.async {
-                    hasAppeared = true
-                }
+        }
+
+        nonisolated func controlTextDidEndEditing(_ obj: Notification) {
+            MainActor.assumeIsolated {
+                guard hasAcquiredFocus, !didFinish, !isDismantled else { return }
+                didFinish = true
+                viewModel.cancelInlineRename()
+                onFinish()
             }
+        }
     }
 }
 

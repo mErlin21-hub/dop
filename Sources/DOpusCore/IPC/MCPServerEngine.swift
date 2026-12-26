@@ -5,7 +5,7 @@ import Foundation
 /// and human-in-the-loop transfer tools to AI agents.
 package actor MCPServerEngine {
     package static let protocolVersion = "2024-11-05"
-    package static let serverVersion = "0.9.5"
+    package static let serverVersion = "0.9.5.1"
 
     private let socketPath: String
     private let fileSystem = FileSystemActor()

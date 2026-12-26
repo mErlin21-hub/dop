@@ -220,13 +220,22 @@ final class DOpusUITests: XCTestCase {
 
     func testToggleHiddenFilesWithShortcut() {
         XCTAssertTrue(leftTable.waitForExistence(timeout: 6))
-        XCTAssertEqual(leftTable.staticTexts.matching(rowPredicate(for: ".hidden-secret")).count, 0, "Dotfile should be hidden initially")
+        let initiallyVisible = leftTable.staticTexts.matching(rowPredicate(for: ".hidden-secret")).count > 0
 
         app.typeKey(".", modifierFlags: [.command, .shift])
-        XCTAssertTrue(waitForFileRow(".hidden-secret", timeout: 5).exists, "⌘⇧. did not reveal .hidden-secret")
+        if initiallyVisible {
+            waitForFileRowToDisappear(".hidden-secret", timeout: 5)
+        } else {
+            XCTAssertTrue(waitForFileRow(".hidden-secret", timeout: 5).exists, "⌘⇧. did not reveal .hidden-secret")
+        }
 
+        // Restore original preference state
         app.typeKey(".", modifierFlags: [.command, .shift])
-        waitForFileRowToDisappear(".hidden-secret", timeout: 5)
+        if initiallyVisible {
+            XCTAssertTrue(waitForFileRow(".hidden-secret", timeout: 5).exists, "⌘⇧. did not restore .hidden-secret")
+        } else {
+            waitForFileRowToDisappear(".hidden-secret", timeout: 5)
+        }
     }
 
     func testInAppHelpWindowOpensAndSearchesFunctions() {
@@ -348,6 +357,71 @@ final class DOpusUITests: XCTestCase {
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: dst.path), "notes.md was not copied to right pane")
         XCTAssertEqual(try Data(contentsOf: src), try Data(contentsOf: dst))
+    }
+
+    func testRightClickRenameAndCancel() {
+        let fm = FileManager.default
+
+        // 1. Right-click Rename in active left pane (verifies stem auto-selection keeps ".md")
+        let notes = waitForFileRow("notes.md")
+        XCTAssertTrue(notes.exists, "notes.md not visible in left pane")
+        notes.rightClick()
+
+        let renameItem = app.menuItems["Rename"].firstMatch
+        XCTAssertTrue(renameItem.waitForExistence(timeout: 5), "Rename context menu item missing")
+        renameItem.click()
+
+        let leftField = mainWindow.textFields["pane.left.inlineRenameField"].firstMatch
+        XCTAssertTrue(leftField.waitForExistence(timeout: 5), "Inline rename field did not appear in left pane")
+        leftField.typeText("renamed-notes" + XCUIKeyboardKey.return.rawValue)
+
+        let oldLeft = sandboxDir.appendingPathComponent("left/notes.md")
+        let newLeft = sandboxDir.appendingPathComponent("left/renamed-notes.md")
+        let leftDeadline = Date().addingTimeInterval(6)
+        while Date() < leftDeadline && !fm.fileExists(atPath: newLeft.path) {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertTrue(fm.fileExists(atPath: newLeft.path), "renamed-notes.md was not created on disk")
+        XCTAssertFalse(fm.fileExists(atPath: oldLeft.path), "notes.md should no longer exist after rename")
+        XCTAssertTrue(waitForFileRow("renamed-notes.md", timeout: 5).exists, "renamed-notes.md row missing in left pane")
+
+        // 2. Right-click Rename then Escape cancels without modifying disk
+        let renamedRow = waitForFileRow("renamed-notes.md")
+        renamedRow.rightClick()
+        let cancelRenameItem = app.menuItems["Rename"].firstMatch
+        XCTAssertTrue(cancelRenameItem.waitForExistence(timeout: 5), "Rename menu item missing on cancel check")
+        cancelRenameItem.click()
+
+        let cancelField = mainWindow.textFields["pane.left.inlineRenameField"].firstMatch
+        XCTAssertTrue(cancelField.waitForExistence(timeout: 5), "Inline rename field did not appear for cancel test")
+        cancelField.typeText("should-cancel")
+        cancelField.typeKey(.escape, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertTrue(fm.fileExists(atPath: newLeft.path), "Escape should keep renamed-notes.md")
+        XCTAssertFalse(fm.fileExists(atPath: sandboxDir.appendingPathComponent("left/should-cancel.md").path))
+
+        // 3. Right-click Rename in inactive right pane (verifies focus handoff does not steal edit)
+        let rightRow = waitForFileRow("only-in-right.txt", in: rightTable)
+        XCTAssertTrue(rightRow.exists, "only-in-right.txt not visible in right pane")
+        rightRow.rightClick()
+
+        let rightRenameItem = app.menuItems["Rename"].firstMatch
+        XCTAssertTrue(rightRenameItem.waitForExistence(timeout: 5), "Rename context menu item missing in right pane")
+        rightRenameItem.click()
+
+        let rightField = mainWindow.textFields["pane.right.inlineRenameField"].firstMatch
+        XCTAssertTrue(rightField.waitForExistence(timeout: 5), "Inline rename field did not appear in right pane")
+        rightField.typeText("right-renamed" + XCUIKeyboardKey.return.rawValue)
+
+        let oldRight = sandboxDir.appendingPathComponent("right/only-in-right.txt")
+        let newRight = sandboxDir.appendingPathComponent("right/right-renamed.txt")
+        let rightDeadline = Date().addingTimeInterval(6)
+        while Date() < rightDeadline && !fm.fileExists(atPath: newRight.path) {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertTrue(fm.fileExists(atPath: newRight.path), "right-renamed.txt was not created on disk")
+        XCTAssertFalse(fm.fileExists(atPath: oldRight.path), "only-in-right.txt should no longer exist after rename")
+        XCTAssertTrue(waitForFileRow("right-renamed.txt", in: rightTable, timeout: 5).exists, "right-renamed.txt row missing in right pane")
     }
 
     func testCaptureGitHubScreenshots() throws {

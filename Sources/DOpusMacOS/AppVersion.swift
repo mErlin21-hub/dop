@@ -2,7 +2,7 @@ import DOpusCore
 import AppKit
 
 enum AppVersion {
-    static let version   = "0.9.5"
+    static let version   = "0.9.5.1"
     static let copyright = "© 2026 R. Vandlik. All rights reserved."
 
     /// Derived at runtime from the binary's own modification date — always current.
@@ -17,14 +17,17 @@ enum AppVersion {
     }()
 
     static let changes = """
-        What's new in \(version) — Deep macOS Integration & AI-Agent MCP Server:
+        What's new in \(version) — Inline Rename Reliability Fix:
+        • Fixed right-click and inline rename inside macOS Table views (bypassing Table cell caching with an observing NameColumnCell)
+        • Replaced SwiftUI inline TextField with AppKit NSTextField, Finder-style stem auto-selection, and deferred menu dismissal focus
+        • Guarded PaneTableFocusAnchor and watcher reloads during active rename, and kept the renamed item selected after reload
+
+        Previous (0.9.5):
         • Companion CLI (`dopus-cli`, bundled at DOpus.app/Contents/Helpers/dopus): open, context, inspect, compare, search, archive, rename-preview, quicklook
         • Built-in stdio MCP Server (`dopus mcp`) exposing 9 tools to AI agents with human-in-the-loop GUI previews and live Unix-socket IPC (`0600`)
         • File list icon styles in Settings → Appearance: SF Symbols, Native macOS Icons, and async Quick Look Thumbnails
         • Bundled AppleScript dictionary (`DOpus.sdef`) and optional Menu Bar quick-access icon (Favorites, Network, Open Window)
-
-        Previous (0.9.0):
-        • Batch Multi-Rename (⇧F2), Compare & Sync Panes (⌘D), Get Info Inspector (⌘I) with chmod/xattr/SHA-256/MD5, and folder sizes (⇧Space)
+        • Batch Multi-Rename (⌘⇧R), Compare & Sync Panes (⌘D), Side-by-Side Diff (⌘⌥D), Get Info Inspector (⌘I), and folder sizes (⇧Space)
         """
 
     /// Options dictionary for NSApp.orderFrontStandardAboutPanel(options:).
