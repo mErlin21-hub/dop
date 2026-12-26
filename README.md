@@ -78,13 +78,13 @@ Classic dual-pane muscle memory (`F5` copy, `F6` move, `Tab` switch pane, `âŒ˜â‡
 
 ### Download Pre-Built App (macOS 14+ Universal)
 
-Download `DOpus-0.9.5.dmg` and `DOpus-0.9.5.dmg.sha256` from [GitHub Releases](https://github.com/mErlin21-hub/dop/releases), verify the checksum, and drag `DOpus.app` into `/Applications`:
+Download `DOpus-0.9.5.1.dmg` and `DOpus-0.9.5.1.dmg.sha256` from [GitHub Releases](https://github.com/mErlin21-hub/dop/releases), verify the checksum, and drag `DOpus.app` into `/Applications`:
 
 ```bash
-shasum -a 256 -c DOpus-0.9.5.dmg.sha256
+shasum -a 256 -c DOpus-0.9.5.1.dmg.sha256
 ```
 
-> **Gatekeeper note (pre-release):** `DOpus-0.9.5.dmg` is **ad-hoc signed** (not yet Developer ID notarized). On first launch, macOS Gatekeeper may warn; clear the quarantine attribute with:
+> **Gatekeeper note (pre-release):** `DOpus-0.9.5.1.dmg` is **ad-hoc signed** (not yet Developer ID notarized). On first launch, macOS Gatekeeper may warn; clear the quarantine attribute with:
 >
 > ```bash
 > xattr -cr /Applications/DOpus.app

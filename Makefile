@@ -3,9 +3,9 @@ BUILD_DIR     ?= $(HOME)/Library/Caches/DOpus/build
 BINARY        = $(shell swift build --scratch-path $(BUILD_DIR) -c release --show-bin-path)/DOpus
 CLI_BINARY    = $(shell swift build --scratch-path $(BUILD_DIR) -c release --show-bin-path)/dopus-cli
 BINARY_ARM64     = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch arm64 --show-bin-path)/DOpus
-BINARY_X86       = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64 --show-bin-path)/DOpus
+BINARY_X86       = $(shell swift build --scratch-path $(BUILD_DIR)-x86_64 -c release --arch x86_64 --show-bin-path)/DOpus
 CLI_BINARY_ARM64 = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch arm64 --show-bin-path)/dopus-cli
-CLI_BINARY_X86   = $(shell swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64 --show-bin-path)/dopus-cli
+CLI_BINARY_X86   = $(shell swift build --scratch-path $(BUILD_DIR)-x86_64 -c release --arch x86_64 --show-bin-path)/dopus-cli
 DIST_DIR         ?= $(HOME)/Library/Caches/DOpus/Distribution
 APP_BUNDLE       = $(DIST_DIR)/DOpus.app
 APP_CONTENTS     = $(APP_BUNDLE)/Contents
@@ -88,7 +88,7 @@ dmg:
 universal:
 	@echo "Building universal binary (arm64 + x86_64)..."
 	swift build --scratch-path $(BUILD_DIR) -c release --arch arm64
-	swift build --scratch-path $(BUILD_DIR) -c release --arch x86_64
+	swift build --scratch-path $(BUILD_DIR)-x86_64 -c release --arch x86_64
 	@test ! -e "$(APP_BUNDLE)" || (echo "$(APP_BUNDLE) already exists; run 'make clean-distribution' first" && exit 1)
 	@mkdir -p $(APP_CONTENTS)/MacOS $(APP_CONTENTS)/Helpers $(APP_CONTENTS)/Resources
 	lipo -create $(BINARY_ARM64) $(BINARY_X86) -output $(APP_CONTENTS)/MacOS/DOpus
@@ -131,7 +131,7 @@ run:
 	./scripts/run-app.sh
 
 clean:
-	rm -rf .build $(BUILD_DIR) $(APP_BUNDLE) ./DOpus.app $(HOME)/Library/Caches/DOpus/UITestsDerivedData
+	rm -rf .build $(BUILD_DIR) $(BUILD_DIR)-x86_64 $(APP_BUNDLE) ./DOpus.app $(HOME)/Library/Caches/DOpus/UITestsDerivedData
 
 clean-distribution:
 	rm -rf $(DIST_DIR)
